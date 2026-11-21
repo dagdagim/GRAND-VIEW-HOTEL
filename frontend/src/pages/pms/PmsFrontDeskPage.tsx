@@ -23,8 +23,10 @@ import {
   ChevronDown,
   ChevronUp,
   Users,
-  ShieldAlert
+  ShieldAlert,
+  ExternalLink
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Modal } from '../../components/common/Modal';
 import { InRoomTentCardModal } from '../../components/pms/InRoomTentCardModal';
@@ -78,6 +80,19 @@ export const PmsFrontDeskPage: React.FC = () => {
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<string>('CASH');
   const [checkoutSummary, setCheckoutSummary] = useState<any>(null);
   const [loadingCheckoutSummary, setLoadingCheckoutSummary] = useState<boolean>(false);
+
+  // Chapa Check-Out Settlement State
+  const [chapaCheckoutSession, setChapaCheckoutSession] = useState<{
+    checkoutUrl: string;
+    txRef: string;
+    stayId: string;
+    roomNumber: string;
+    guestName: string;
+    amount: number;
+  } | null>(null);
+  const [chapaModalOpen, setChapaModalOpen] = useState<boolean>(false);
+  const [verifyingChapa, setVerifyingChapa] = useState<boolean>(false);
+  const [chapaVerifySuccess, setChapaVerifySuccess] = useState<boolean>(false);
 
   // Transfer form
   const [targetRoomId, setTargetRoomId] = useState<string>('');
@@ -135,6 +150,64 @@ export const PmsFrontDeskPage: React.FC = () => {
     }, 10000);
     return () => clearInterval(interval);
   }, []);
+
+  // Listen for Chapa redirect return query parameters on page load
+  useEffect(() => {
+    const chapaCheckout = searchParams.get('chapa_checkout');
+    const txRef = searchParams.get('tx_ref');
+    const stayId = searchParams.get('stayId');
+
+    if (chapaCheckout === 'success' && txRef) {
+      (async () => {
+        try {
+          const res = await api.post('/pms/frontdesk/confirm-chapa-checkout', {
+            txRef,
+            stayId
+          });
+          if (res.data?.verified) {
+            setActionSuccess(res.data.message || 'Chapa payment confirmed! Guest successfully checked out.');
+            fetchFrontDeskBoard();
+          }
+        } catch (err: any) {
+          console.error('Error confirming Chapa checkout on return:', err);
+          setActionError(err.response?.data?.error || 'Failed to verify Chapa checkout.');
+        } finally {
+          navigate('/pms/front-desk', { replace: true });
+        }
+      })();
+    }
+  }, [searchParams]);
+
+  // Live Auto-Polling while Chapa Checkout Modal is Open
+  useEffect(() => {
+    let interval: any = null;
+    if (chapaModalOpen && chapaCheckoutSession?.txRef && !chapaVerifySuccess) {
+      interval = setInterval(async () => {
+        try {
+          const res = await api.post('/pms/frontdesk/confirm-chapa-checkout', {
+            txRef: chapaCheckoutSession.txRef,
+            stayId: chapaCheckoutSession.stayId
+          });
+          if (res.data?.verified) {
+            setChapaVerifySuccess(true);
+            clearInterval(interval);
+            setTimeout(() => {
+              setChapaModalOpen(false);
+              setChapaCheckoutSession(null);
+              setChapaVerifySuccess(false);
+              setActionSuccess(res.data.message || 'Payment verified via Chapa! Room check-out complete.');
+              fetchFrontDeskBoard();
+            }, 1800);
+          }
+        } catch (e) {
+          // Continues polling until verified or dismissed
+        }
+      }, 3000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [chapaModalOpen, chapaCheckoutSession, chapaVerifySuccess]);
 
   // Open Dispatch Modal for In-Room Request
   const openDispatchModal = (reqItem: any) => {
@@ -230,13 +303,58 @@ export const PmsFrontDeskPage: React.FC = () => {
       const res = await api.post('/pms/frontdesk/check-out', {
         stayId: activeStay?._id,
         paymentMethod: checkoutPaymentMethod,
-        paidAmount: Number(paidAmount) || 0
+        paidAmount: Number(paidAmount) || 0,
+        clientUrl: window.location.origin
       });
+
+      // If Chapa payment requested, launch live payment session
+      if (res.data?.requiresRedirect && res.data?.checkoutUrl) {
+        setChapaCheckoutSession({
+          checkoutUrl: res.data.checkoutUrl,
+          txRef: res.data.txRef,
+          stayId: res.data.stayId,
+          roomNumber: activeRoom?.roomNumber,
+          guestName: activeStay?.guest?.fullName || activeStay?.guest?.name || 'In-House Guest',
+          amount: Number(paidAmount) || 0
+        });
+        setCheckOutModalOpen(false);
+        setChapaModalOpen(true);
+        return;
+      }
+
       setActionSuccess(res.data.message);
       setCheckOutModalOpen(false);
       fetchFrontDeskBoard();
     } catch (err: any) {
       setActionError(err.response?.data?.error || 'Check-out failed.');
+    }
+  };
+
+  // Manual Check Verification for Chapa Modal
+  const handleManualVerifyChapa = async () => {
+    if (!chapaCheckoutSession?.txRef) return;
+    setVerifyingChapa(true);
+    try {
+      const res = await api.post('/pms/frontdesk/confirm-chapa-checkout', {
+        txRef: chapaCheckoutSession.txRef,
+        stayId: chapaCheckoutSession.stayId
+      });
+      if (res.data?.verified) {
+        setChapaVerifySuccess(true);
+        setTimeout(() => {
+          setChapaModalOpen(false);
+          setChapaCheckoutSession(null);
+          setChapaVerifySuccess(false);
+          setActionSuccess(res.data.message || 'Payment verified via Chapa! Room check-out complete.');
+          fetchFrontDeskBoard();
+        }, 1500);
+      } else {
+        alert('Payment not yet verified by Chapa. If the guest just paid, please wait a few moments and try again.');
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Payment not yet confirmed by Chapa.');
+    } finally {
+      setVerifyingChapa(false);
     }
   };
 
@@ -868,6 +986,18 @@ export const PmsFrontDeskPage: React.FC = () => {
                   <option value="BANK_TRANSFER">Bank Wire Transfer</option>
                 </select>
               </div>
+
+              {checkoutPaymentMethod === 'CHAPA' && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start space-x-2.5">
+                  <CreditCard className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold block">Chapa Hosted Payment Gateway</span>
+                    <span className="text-[11px] text-amber-800/90 leading-relaxed block mt-0.5">
+                      Submitting will launch a live Chapa payment session. The guest can scan the on-screen QR code on their smartphone to pay with Telebirr, CBE Birr, or Bank Cards, or pay directly on this terminal.
+                    </span>
+                  </div>
+                </div>
+              )}
             </>
           )}
 
@@ -882,12 +1012,129 @@ export const PmsFrontDeskPage: React.FC = () => {
             <button
               type="submit"
               disabled={loadingCheckoutSummary}
-              className="bg-slate-900 hover:bg-slate-800 text-amber-200 border border-amber-400/40 px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider shadow-xs disabled:opacity-50 transition-all"
+              className="bg-slate-900 hover:bg-slate-800 text-amber-200 border border-amber-400/40 px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider shadow-xs disabled:opacity-50 transition-all flex items-center space-x-1.5"
             >
-              Settle ETB {Number(paidAmount || 0).toLocaleString()} & Check-Out
+              {checkoutPaymentMethod === 'CHAPA' ? (
+                <>
+                  <CreditCard className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Initiate Chapa Payment (ETB {Number(paidAmount || 0).toLocaleString()})</span>
+                </>
+              ) : (
+                <span>Settle ETB {Number(paidAmount || 0).toLocaleString()} & Check-Out</span>
+              )}
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* MODAL: LIVE CHAPA PAYMENT & QR SCAN FOR CHECK-OUT SETTLEMENT              */}
+      {/* ========================================================================= */}
+      <Modal
+        isOpen={chapaModalOpen}
+        onClose={() => {
+          if (confirm('Cancel Chapa payment session? The stay will remain active until settled.')) {
+            setChapaModalOpen(false);
+            setChapaCheckoutSession(null);
+          }
+        }}
+        title={`Chapa Payment Gateway • Room ${chapaCheckoutSession?.roomNumber}`}
+        subtitle={`Guest: ${chapaCheckoutSession?.guestName} • Balance Settlement`}
+      >
+        <div className="space-y-4 text-center">
+          {chapaVerifySuccess ? (
+            <div className="py-8 space-y-3">
+              <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto animate-bounce">
+                <Check className="w-8 h-8" />
+              </div>
+              <h3 className="font-serif font-bold text-xl text-slate-900">Payment Verified!</h3>
+              <p className="text-xs text-slate-600">
+                ETB {chapaCheckoutSession?.amount.toLocaleString()} received via Chapa.<br />
+                Room {chapaCheckoutSession?.roomNumber} checked out and marked <strong>DIRTY</strong> for Housekeeping.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Payment Summary */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total to Settle</span>
+                  <span className="font-mono text-2xl font-black text-slate-900">
+                    ETB {chapaCheckoutSession?.amount.toLocaleString()}
+                  </span>
+                  <span className="text-[10px] text-slate-500 block mt-0.5">
+                    Ref: <span className="font-mono">{chapaCheckoutSession?.txRef}</span>
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Listening Live</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* QR Code for Guest Scanning */}
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-3 flex flex-col items-center justify-center">
+                <div className="p-3 bg-white rounded-xl shadow-xs border border-slate-200">
+                  {chapaCheckoutSession?.checkoutUrl && (
+                    <QRCodeSVG
+                      value={chapaCheckoutSession.checkoutUrl}
+                      size={180}
+                      level="M"
+                    />
+                  )}
+                </div>
+                <div className="space-y-1 text-center max-w-xs">
+                  <span className="text-xs font-bold text-slate-800 block">
+                    📱 Guest Mobile Scan & Pay
+                  </span>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Guest points their camera at this QR code to open Chapa on their phone and pay instantly with <strong>Telebirr</strong>, <strong>CBE Birr</strong>, or <strong>Bank Card</strong>.
+                  </p>
+                </div>
+              </div>
+
+              {/* Direct Checkout on Device Button */}
+              <div className="space-y-2">
+                <a
+                  href={chapaCheckoutSession?.checkoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-200 font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center space-x-2 shadow-xs"
+                >
+                  <span>Open Chapa Checkout Portal on This Device</span>
+                  <ExternalLink className="w-4 h-4 text-amber-400" />
+                </a>
+
+                <div className="flex items-center justify-between pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirm('Cancel Chapa payment session? The stay will remain active.')) {
+                        setChapaModalOpen(false);
+                        setChapaCheckoutSession(null);
+                      }
+                    }}
+                    className="text-xs text-slate-500 hover:text-rose-600 font-medium px-3 py-1.5 rounded-lg hover:bg-rose-50"
+                  >
+                    Cancel Settlement
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleManualVerifyChapa}
+                    disabled={verifyingChapa}
+                    className="inline-flex items-center space-x-1.5 text-xs text-amber-800 hover:text-amber-900 font-bold px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 disabled:opacity-50 transition-all"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${verifyingChapa ? 'animate-spin' : ''}`} />
+                    <span>{verifyingChapa ? 'Verifying...' : 'Check Payment Now'}</span>
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </Modal>
 
       {/* ========================================================================= */}

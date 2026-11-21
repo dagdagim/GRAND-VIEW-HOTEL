@@ -226,34 +226,44 @@ export class ChapaService {
         reservation.pricing.paidAmount = reservation.pricing.total;
         reservation.pricing.balance = 0;
       }
-      reservation.status = 'CONFIRMED';
+      
+      const isCheckoutPayment = payment?.metadata?.isCheckout || chapaData?.meta?.isCheckout;
+      if (isCheckoutPayment) {
+        reservation.status = 'CHECKED_OUT';
+      } else {
+        reservation.status = 'CONFIRMED';
+      }
       await reservation.save();
 
-      // Send confirmation email asynchronously without blocking HTTP response
-      const targetGuest = reservation.guest?.email ? reservation.guest : (
-        chapaData?.email ? {
-          email: chapaData.email,
-          fullName: `${chapaData.first_name || ''} ${chapaData.last_name || ''}`.trim() || reservation.guest?.fullName || 'Guest'
-        } : reservation.guest
-      );
+      // Only send initial booking confirmation email if not a checkout payment
+      if (!isCheckoutPayment) {
+        const targetGuest = reservation.guest?.email ? reservation.guest : (
+          chapaData?.email ? {
+            email: chapaData.email,
+            fullName: `${chapaData.first_name || ''} ${chapaData.last_name || ''}`.trim() || reservation.guest?.fullName || 'Guest'
+          } : reservation.guest
+        );
 
-      setImmediate(async () => {
-        try {
-          let targetRoomType = reservation.roomType;
-          if (!targetRoomType?.name) {
-            targetRoomType = await RoomType.findById(reservation.roomType);
+        setImmediate(async () => {
+          try {
+            let targetRoomType = reservation.roomType;
+            if (!targetRoomType?.name) {
+              targetRoomType = await RoomType.findById(reservation.roomType);
+            }
+            await EmailService.sendBookingConfirmation(reservation, targetGuest, targetRoomType);
+          } catch (mailErr) {
+            console.error('[EMAIL ERROR] Failed to send Chapa booking confirmation email:', mailErr);
           }
-          await EmailService.sendBookingConfirmation(reservation, targetGuest, targetRoomType);
-        } catch (mailErr) {
-          console.error('[EMAIL ERROR] Failed to send Chapa booking confirmation email:', mailErr);
-        }
-      });
+        });
+      }
 
       // Generate PMS Notification
       await Notification.create({
-        title: 'Chapa Payment Verified',
-        message: `Payment of ETB ${chapaData?.amount || payment?.amount || reservation.pricing?.total} confirmed via Chapa for Booking #${reservation.bookingNumber}`,
-        type: 'NEW_ONLINE_BOOKING',
+        title: isCheckoutPayment ? 'Chapa Check-Out Settlement Verified' : 'Chapa Payment Verified',
+        message: isCheckoutPayment 
+          ? `Check-out settlement of ETB ${chapaData?.amount || payment?.amount} confirmed via Chapa for Room ${chapaData?.meta?.roomNumber || ''}.`
+          : `Payment of ETB ${chapaData?.amount || payment?.amount || reservation.pricing?.total} confirmed via Chapa for Booking #${reservation.bookingNumber}`,
+        type: isCheckoutPayment ? 'PAYMENT_RECEIVED' : 'NEW_ONLINE_BOOKING',
         referenceId: reservation._id.toString(),
         referenceModel: 'Reservation',
         targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
@@ -268,6 +278,57 @@ export class ChapaService {
         details: `Chapa payment verified successfully for ref ${txRef}. Amount: ETB ${chapaData?.amount || payment?.amount}`,
         ipAddress: 'CHAPA_GATEWAY'
       });
+    }
+
+    // Auto-finalize Stay Check-out if this was a check-out settlement
+    const isCheckout = payment?.metadata?.isCheckout || chapaData?.meta?.isCheckout;
+    const checkoutStayId = payment?.metadata?.stayId || chapaData?.meta?.stayId;
+    if (isCheckout && checkoutStayId) {
+      try {
+        const { Stay, Room, HousekeepingTask, RestaurantOrder } = await import('../models/index.js');
+        const stay = await Stay.findById(checkoutStayId).populate('guest room reservation');
+        if (stay && stay.status !== 'CHECKED_OUT') {
+          if (stay.folio) {
+            const updatedFolio = await FolioService.recalculateFolio(stay.folio);
+            if (updatedFolio && updatedFolio.balance <= 0) {
+              updatedFolio.status = 'SETTLED';
+              await updatedFolio.save();
+            }
+          }
+
+          await RestaurantOrder.updateMany(
+            { stay: stay._id, status: { $ne: 'CANCELLED' } },
+            { status: 'PAID', paidAt: new Date() }
+          );
+
+          stay.status = 'CHECKED_OUT';
+          stay.actualCheckOutTime = new Date();
+          stay.guestAccessCodeExpiresAt = new Date();
+          stay.guestAccessCode = undefined;
+          await stay.save();
+
+          const room = await Room.findById(stay.room);
+          if (room) {
+            room.status = 'DIRTY';
+            room.cleanStatus = 'DIRTY';
+            room.currentStay = undefined;
+            room.currentReservation = undefined;
+            await room.save();
+
+            const taskNumber = `HK-${Date.now().toString().slice(-5)}`;
+            await HousekeepingTask.create({
+              taskNumber,
+              room: room._id,
+              taskType: 'DEPARTURE_CLEAN',
+              priority: 'HIGH',
+              stage: 'DIRTY',
+              notes: `Departure clean after check-out of ${(stay.guest as any)?.fullName || 'Guest'} (Settled via Chapa)`
+            });
+          }
+        }
+      } catch (coErr) {
+        console.error('Error auto-finalizing checkout in Chapa verification:', coErr);
+      }
     }
 
     return {

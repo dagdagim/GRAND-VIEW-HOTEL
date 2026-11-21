@@ -27,6 +27,7 @@ router.get('/reports', ReportsCtrl.getReports);
 router.get('/frontdesk/board', FrontDeskCtrl.getFrontDeskBoard);
 router.post('/frontdesk/check-in', FrontDeskCtrl.checkInGuest);
 router.post('/frontdesk/check-out', FrontDeskCtrl.checkOutGuest);
+router.post('/frontdesk/confirm-chapa-checkout', FrontDeskCtrl.confirmChapaCheckout);
 router.post('/frontdesk/transfer-room', FrontDeskCtrl.transferRoom);
 router.get('/frontdesk/room/:roomNumber/portal-access', FrontDeskCtrl.getRoomPortalDetails);
 router.post('/frontdesk/room/:roomNumber/regenerate-passcode', FrontDeskCtrl.regenerateRoomPasscode);

@@ -9,12 +9,15 @@ import {
   HotelSettings,
   GuestServiceRequest,
   User,
-  Notification
+  Notification,
+  Payment,
+  RestaurantOrder
 } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { AvailabilityService } from '../services/availabilityService.js';
 import { FolioService } from '../services/folioService.js';
 import { EmailService } from '../services/emailService.js';
+import { ChapaService } from '../services/chapaService.js';
 
 export const getFrontDeskBoard = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -323,6 +326,60 @@ export const checkInGuest = async (req: AuthenticatedRequest, res: Response): Pr
   }
 };
 
+// Helper to cleanly finalize stay check-out
+export const executeStayCheckout = async (stay: any, reqUser?: any) => {
+  // Recalculate Folio balance
+  let folio: any = await Folio.findById(stay.folio);
+  if (folio) {
+    folio = await FolioService.recalculateFolio(folio._id);
+    if (folio.balance <= 0) {
+      folio.status = 'SETTLED';
+      await folio.save();
+    }
+  }
+
+  // Mark any room service restaurant orders for this stay as PAID
+  await RestaurantOrder.updateMany(
+    { stay: stay._id, status: { $ne: 'CANCELLED' } },
+    { status: 'PAID', paidAt: new Date() }
+  );
+
+  // Update Stay status
+  stay.status = 'CHECKED_OUT';
+  stay.actualCheckOutTime = new Date();
+  stay.guestAccessCodeExpiresAt = new Date(); // Expire In-Room Portal Passcode immediately
+  stay.guestAccessCode = undefined; // Wipe one-time passcode immediately
+  await stay.save();
+
+  // Update Reservation status
+  if (stay.reservation) {
+    await Reservation.findByIdAndUpdate(stay.reservation, { status: 'CHECKED_OUT' });
+  }
+
+  // Enforce Business Rule: Check-out changes Room to DIRTY
+  const room = await Room.findById(stay.room);
+  if (room) {
+    room.status = 'DIRTY';
+    room.cleanStatus = 'DIRTY';
+    room.currentStay = undefined;
+    room.currentReservation = undefined;
+    await room.save();
+
+    // Automatically dispatch high-priority Housekeeping Task
+    const taskNumber = `HK-${Date.now().toString().slice(-5)}`;
+    await HousekeepingTask.create({
+      taskNumber,
+      room: room._id,
+      taskType: 'DEPARTURE_CLEAN',
+      priority: 'HIGH',
+      stage: 'DIRTY',
+      notes: `Departure clean after check-out of ${(stay.guest as any)?.fullName || 'Guest'}`
+    });
+  }
+
+  return { stay, folio, room };
+};
+
 export const checkOutGuest = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { stayId, paymentMethod, paidAmount } = req.body;
@@ -344,14 +401,108 @@ export const checkOutGuest = async (req: AuthenticatedRequest, res: Response): P
       folio = await FolioService.recalculateFolio(folio._id);
     }
 
-    // If there is an outstanding balance and payment is provided now
+    // 1. IF CHAPA PAYMENT IS SELECTED: Initialize live Chapa payment session!
+    if (paymentMethod === 'CHAPA' && paidAmount && Number(paidAmount) > 0) {
+      const pmtAmount = Number(paidAmount);
+      const txRef = `tx-co-${(stay.room as any)?.roomNumber || 'room'}-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const incomingOrigin = req.body.clientUrl || req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : undefined);
+      let clientUrl: string;
+      if (incomingOrigin && !incomingOrigin.includes('localhost')) {
+        clientUrl = incomingOrigin;
+      } else if (process.env.CLIENT_URL && !process.env.CLIENT_URL.includes('localhost')) {
+        clientUrl = process.env.CLIENT_URL;
+      } else if (process.env.NODE_ENV === 'production') {
+        clientUrl = 'https://grand-view-hotel.onrender.com';
+      } else {
+        clientUrl = incomingOrigin || process.env.CLIENT_URL || 'http://localhost:5173';
+      }
+
+      let serverUrl = process.env.SERVER_URL;
+      if (!serverUrl || serverUrl.includes('localhost')) {
+        if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+          serverUrl = 'https://grand-view-hotel-backend.vercel.app';
+        } else {
+          serverUrl = serverUrl || `http://localhost:${process.env.PORT || 5000}`;
+        }
+      }
+
+      const guestEmail = (stay.guest as any)?.email || 'guest@grandviewhotel.com';
+      const fullName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest Customer';
+      const nameParts = fullName.trim().split(' ');
+      const firstName = nameParts[0] || 'Guest';
+      const lastName = nameParts.slice(1).join(' ') || 'Customer';
+
+      const session = await ChapaService.initializeTransaction({
+        amount: pmtAmount,
+        currency: 'ETB',
+        email: guestEmail,
+        firstName,
+        lastName,
+        phone: (stay.guest as any)?.phone || undefined,
+        txRef,
+        callbackUrl: `${serverUrl}/api/public/chapa/callback/${txRef}`,
+        returnUrl: req.body.returnUrl || `${clientUrl}/pms/front-desk?chapa_checkout=success&tx_ref=${txRef}&stayId=${stay._id}`,
+        title: 'Grand View Hotel',
+        description: `Check-out Room ${(stay.room as any)?.roomNumber || ''}`,
+        metadata: {
+          stayId: stay._id.toString(),
+          folioId: folio?._id?.toString(),
+          reservationId: (stay.reservation as any)?._id?.toString() || stay.reservation?.toString(),
+          isCheckout: true,
+          roomNumber: (stay.room as any)?.roomNumber,
+          paidAmount: pmtAmount
+        }
+      });
+
+      // Record PENDING Payment
+      const paymentRecord = new Payment({
+        transactionId: txRef,
+        providerReference: txRef,
+        folio: folio._id,
+        reservation: (stay.reservation as any)?._id || stay.reservation,
+        guest: (stay.guest as any)?._id || stay.guest,
+        amount: pmtAmount,
+        currency: 'ETB',
+        paymentMethod: 'CHAPA',
+        status: 'PENDING',
+        notes: `Check-out settlement via Chapa for Room ${(stay.room as any)?.roomNumber}`,
+        processedBy: req.user?._id,
+        metadata: {
+          stayId: stay._id.toString(),
+          isCheckout: true,
+          txRef
+        }
+      });
+      await paymentRecord.save();
+
+      if (folio) {
+        folio.payments.push(paymentRecord._id);
+        await folio.save();
+      }
+
+      res.json({
+        success: true,
+        requiresRedirect: true,
+        checkoutUrl: session.checkoutUrl,
+        txRef,
+        stayId: stay._id,
+        amount: pmtAmount,
+        roomNumber: (stay.room as any)?.roomNumber,
+        guestName: fullName,
+        message: 'Chapa checkout session initialized.'
+      });
+      return;
+    }
+
+    // 2. STANDARD CHECKOUT (CASH, CARD, BANK TRANSFER, ETC.)
     if (folio && folio.balance > 0 && paidAmount && Number(paidAmount) > 0) {
       const pmtAmount = Number(paidAmount);
-      const paymentRecord = new (await import('../models/index.js')).Payment({
+      const paymentRecord = new Payment({
         transactionId: `TXN-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
         folio: folio._id,
-        reservation: stay.reservation._id,
-        guest: stay.guest._id,
+        reservation: (stay.reservation as any)?._id || stay.reservation,
+        guest: (stay.guest as any)?._id || stay.guest,
         amount: pmtAmount,
         currency: 'ETB',
         paymentMethod: paymentMethod || 'CASH',
@@ -367,59 +518,15 @@ export const checkOutGuest = async (req: AuthenticatedRequest, res: Response): P
       folio = await FolioService.recalculateFolio(folio._id);
     }
 
-    if (folio && folio.balance <= 0) {
-      folio.status = 'SETTLED';
-      await folio.save();
-    }
-
-    // Mark any room service restaurant orders for this stay as PAID
-    const { RestaurantOrder } = await import('../models/index.js');
-    await RestaurantOrder.updateMany(
-      { stay: stay._id, status: { $ne: 'CANCELLED' } },
-      { status: 'PAID', paidAt: new Date() }
-    );
-
-    // Update Stay status
-    stay.status = 'CHECKED_OUT';
-    stay.actualCheckOutTime = new Date();
-    stay.guestAccessCodeExpiresAt = new Date(); // Expire In-Room Portal Passcode immediately
-    stay.guestAccessCode = undefined; // Wipe one-time passcode immediately
-    await stay.save();
-
-    // Update Reservation status
-    const reservation = await Reservation.findById(stay.reservation);
-    if (reservation) {
-      reservation.status = 'CHECKED_OUT';
-      await reservation.save();
-    }
-
-    // Enforce Business Rule: Check-out changes Room to DIRTY
-    const room = await Room.findById(stay.room);
-    if (room) {
-      room.status = 'DIRTY';
-      room.cleanStatus = 'DIRTY';
-      room.currentStay = undefined;
-      room.currentReservation = undefined;
-      await room.save();
-
-      // Automatically dispatch high-priority Housekeeping Task
-      const taskNumber = `HK-${Date.now().toString().slice(-5)}`;
-      await HousekeepingTask.create({
-        taskNumber,
-        room: room._id,
-        taskType: 'DEPARTURE_CLEAN',
-        priority: 'HIGH',
-        stage: 'DIRTY',
-        notes: `Departure clean after check-out of ${(stay.guest as any)?.fullName}`
-      });
-    }
+    // Execute stay check-out
+    const { room } = await executeStayCheckout(stay, req.user);
 
     await logAuditAction(
       req, 
       'CHECK_OUT_GUEST', 
       'Stay', 
       stay._id.toString(), 
-      `Checked out ${(stay.guest as any)?.fullName} from Room ${(room as any)?.roomNumber}. Final balance: ETB ${folio?.balance || 0}`
+      `Checked out ${(stay.guest as any)?.fullName || 'Guest'} from Room ${(room as any)?.roomNumber}. Final balance: ETB ${folio?.balance || 0}`
     );
 
     res.json({
@@ -430,6 +537,71 @@ export const checkOutGuest = async (req: AuthenticatedRequest, res: Response): P
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+};
+
+// Confirm and finalize check-out after Chapa payment verification
+export const confirmChapaCheckout = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { txRef, stayId } = req.body;
+    if (!txRef) {
+      res.status(400).json({ error: 'Transaction reference (txRef) is required.' });
+      return;
+    }
+
+    // Verify transaction with Chapa API
+    const verifyResult = await ChapaService.verifyAndConfirmPayment(txRef);
+    if (!verifyResult.verified) {
+      res.status(400).json({ error: verifyResult.message || 'Payment has not been confirmed by Chapa.' });
+      return;
+    }
+
+    // Find the stay
+    let stay: any = null;
+    if (stayId) {
+      stay = await Stay.findById(stayId).populate('guest room reservation');
+    }
+    if (!stay && verifyResult.payment?.metadata?.stayId) {
+      stay = await Stay.findById(verifyResult.payment.metadata.stayId).populate('guest room reservation');
+    }
+
+    if (!stay) {
+      res.status(404).json({ error: 'Stay associated with this Chapa payment was not found.' });
+      return;
+    }
+
+    if (stay.status === 'CHECKED_OUT') {
+      res.json({
+        success: true,
+        verified: true,
+        alreadyCheckedOut: true,
+        message: 'Guest has already been checked out.',
+        stay
+      });
+      return;
+    }
+
+    // Execute the final checkout
+    const { folio, room } = await executeStayCheckout(stay, req.user);
+
+    await logAuditAction(
+      req,
+      'CHECK_OUT_GUEST',
+      'Stay',
+      stay._id.toString(),
+      `Checked out ${(stay.guest as any)?.fullName || 'Guest'} from Room ${(room as any)?.roomNumber} via Chapa (Ref: ${txRef}). Final balance: ETB ${folio?.balance || 0}`
+    );
+
+    res.json({
+      success: true,
+      verified: true,
+      message: `Chapa payment verified! Guest checked out from Room ${(room as any)?.roomNumber}. Room marked DIRTY.`,
+      stay,
+      folio
+    });
+  } catch (error: any) {
+    console.error('Error confirming Chapa checkout:', error);
+    res.status(500).json({ error: error.message || 'Failed to confirm Chapa checkout.' });
   }
 };
 

@@ -42,12 +42,12 @@ export class EmailService {
    * Internal helper to dispatch mail with IPv4 forced, pool reuse, and fast port 587/465 fallback
    */
   public static async sendMailWithFallback(mailOptions: any): Promise<any> {
-    let gmailUser = (process.env.GMAIL_USER || 'mydeveloper444@gmail.com').trim();
-    let gmailPass = (process.env.GMAIL_PASS || 'butvaazyizzyvaxx').replace(/\s+/g, '');
+    let gmailUser = (process.env.GMAIL_USER || process.env.SMTP_USER || 'mydeveloper444@gmail.com').trim();
+    let gmailPass = (process.env.GMAIL_PASS || process.env.SMTP_PASS || 'pipicnkklybznkyl').replace(/\s+/g, '');
 
     if (gmailUser === 'developerswork444@gmail.com') {
       gmailUser = 'mydeveloper444@gmail.com';
-      gmailPass = 'butvaazyizzyvaxx';
+      gmailPass = (process.env.GMAIL_PASS || process.env.SMTP_PASS || 'pipicnkklybznkyl').replace(/\s+/g, '');
     }
 
     // 0. Google Apps Script Webhook (Sends authentic 100% Google-signed emails from developerswork444@gmail.com over HTTPS Port 443)
@@ -134,7 +134,24 @@ export class EmailService {
         console.log(`[EMAIL DISPATCH] Delivery succeeded via Gmail Port 465. MessageId: ${info?.messageId}`);
         return info;
       } catch (err465: any) {
-        console.warn(`[EMAIL DISPATCH] Gmail Port 465 failed: ${err465.message}. Falling back to next provider...`);
+        console.warn(`[EMAIL DISPATCH] Gmail Port 465 failed: ${err465.message}. Trying direct Gmail service transport...`);
+      }
+
+      // Priority 3: Direct Gmail Service Transport (Serverless-optimized for Vercel)
+      try {
+        console.log(`[EMAIL DISPATCH] Connecting via Gmail Service transport for ${mailOptions.to}...`);
+        const tService = nodemailer.createTransport({
+          service: 'gmail',
+          auth: {
+            user: gmailUser,
+            pass: gmailPass
+          }
+        });
+        const info = await tService.sendMail(mailOptions);
+        console.log(`[EMAIL DISPATCH] Delivery succeeded via Gmail Service. MessageId: ${info?.messageId}`);
+        return info;
+      } catch (errService: any) {
+        console.warn(`[EMAIL DISPATCH] Gmail Service transport failed: ${errService.message}. Falling back to next provider...`);
       }
     }
 
@@ -398,9 +415,9 @@ export class EmailService {
     `;
 
     try {
-      const fromEmail = (process.env.GMAIL_USER === 'developerswork444@gmail.com' || !process.env.GMAIL_USER)
+      const fromEmail = (process.env.GMAIL_USER === 'developerswork444@gmail.com' || (!process.env.GMAIL_USER && !process.env.SMTP_USER))
         ? 'mydeveloper444@gmail.com'
-        : process.env.GMAIL_USER;
+        : (process.env.GMAIL_USER || process.env.SMTP_USER);
       const mailOptions = {
         from: `"Grand View Hotel & Suites" <${fromEmail}>`,
         to: toEmail,
