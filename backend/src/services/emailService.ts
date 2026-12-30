@@ -52,11 +52,11 @@ export class EmailService {
    */
   public static async sendMailWithFallback(mailOptions: any): Promise<any> {
     let gmailUser = (process.env.GMAIL_USER || process.env.SMTP_USER || 'mydeveloper444@gmail.com').trim();
-    let gmailPass = (process.env.GMAIL_PASS || process.env.SMTP_PASS || 'pipicnkklybznkyl').replace(/\s+/g, '');
+    let gmailPass = (process.env.GMAIL_PASS || process.env.SMTP_PASS || '').replace(/\s+/g, '');
 
     if (gmailUser === 'developerswork444@gmail.com') {
       gmailUser = 'mydeveloper444@gmail.com';
-      gmailPass = (process.env.GMAIL_PASS || process.env.SMTP_PASS || 'pipicnkklybznkyl').replace(/\s+/g, '');
+      gmailPass = (process.env.GMAIL_PASS || process.env.SMTP_PASS || '').replace(/\s+/g, '');
     }
 
     // 0. Google Apps Script Webhook (Sends authentic 100% Google-signed emails from developerswork444@gmail.com over HTTPS Port 443)
