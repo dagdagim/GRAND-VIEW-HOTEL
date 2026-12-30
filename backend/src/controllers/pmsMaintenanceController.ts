@@ -1,233 +1,159 @@
 import { Response } from 'express';
-import { MaintenanceTicket, Room, GuestServiceRequest, Notification, User } from '../models/index.js';
+import { GuestServiceRequest, IMaintenanceTicket, MaintenanceTicket, Notification, Reservation, Room, User } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
+import { emptyRoomStatus, holdsRoom, queueCleaning } from '../services/roomService.js';
+import { newCode } from '../utils/codes.js';
+import { hotelDay } from '../utils/hotelTime.js';
+import { HttpError, sendError } from '../utils/http.js';
+
+const OPEN_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS'];
+const STATUSES = [...OPEN_STATUSES, 'RESOLVED', 'CLOSED'];
+const PRIORITY_ORDER: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
 
 export const listMaintenanceTickets = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { status, priority, category } = req.query;
     const filter: any = {};
+    if (status && status !== 'ALL') filter.status = String(status);
+    if (priority && priority !== 'ALL') filter.priority = String(priority);
+    if (category && category !== 'ALL') filter.category = String(category);
 
-    if (status && status !== 'ALL') filter.status = status;
-    if (priority && priority !== 'ALL') filter.priority = priority;
-    if (category && category !== 'ALL') filter.category = category;
+    const [tickets, grouped] = await Promise.all([
+      MaintenanceTicket.find(filter)
+        .populate('room')
+        .populate('reportedBy', 'name')
+        .populate('assignedTo', 'name email')
+        .sort({ createdAt: -1 })
+        .limit(200),
+      MaintenanceTicket.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }])
+    ]);
+    const isDone = (ticket: IMaintenanceTicket) => (OPEN_STATUSES.includes(ticket.status) ? 0 : 1);
+    tickets.sort((a, b) => isDone(a) - isDone(b) || PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
 
-    const tickets = await MaintenanceTicket.find(filter)
-      .populate('room')
-      .populate('reportedBy', 'name')
-      .populate('assignedTo', 'name email')
-      .sort({ priority: -1, createdAt: -1 });
-
-    const counts = {
-      OPEN: await MaintenanceTicket.countDocuments({ status: 'OPEN' }),
-      ASSIGNED: await MaintenanceTicket.countDocuments({ status: 'ASSIGNED' }),
-      IN_PROGRESS: await MaintenanceTicket.countDocuments({ status: 'IN_PROGRESS' }),
-      RESOLVED: await MaintenanceTicket.countDocuments({ status: 'RESOLVED' }),
-      CLOSED: await MaintenanceTicket.countDocuments({ status: 'CLOSED' })
-    };
-
-    // In-room guest requests relevant to Maintenance / Engineering
-    const guestRequests = await GuestServiceRequest.find({
-      category: 'MAINTENANCE'
-    })
-      .populate('room', 'roomNumber floor status cleanStatus')
-      .populate('assignedStaff', 'name email role')
-      .sort({ createdAt: -1 })
-      .limit(50);
-
-    res.json({ counts, tickets, guestRequests });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    const counts = Object.fromEntries(STATUSES.map((name) => [name, 0]));
+    for (const { _id, count } of grouped) counts[_id] = count;
+    res.json({ counts, tickets });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const createMaintenanceTicket = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const {
-      roomId,
+    const { roomId, facilityArea, issueTitle, description, category = 'PLUMBING', priority = 'MEDIUM', assignedTo } = req.body;
+    if (!String(issueTitle || '').trim()) throw new HttpError(400, 'Please say what is broken.');
+    const room = roomId ? await Room.findById(roomId) : null;
+    if (roomId && !room) throw new HttpError(404, 'Room not found.');
+    const blockRoom = !!(room && req.body.blockRoomFromBooking);
+
+    const ticket = await MaintenanceTicket.create({
+      ticketNumber: newCode('MNT'),
+      room: room?._id,
       facilityArea,
       issueTitle,
-      description,
-      category = 'PLUMBING',
-      priority = 'MEDIUM',
-      blockRoomFromBooking = false,
-      assignedTo
-    } = req.body;
-
-    const ticketNumber = `MNT-${Date.now().toString().slice(-5)}`;
-
-    const ticket = new MaintenanceTicket({
-      ticketNumber,
-      room: roomId || undefined,
-      facilityArea,
-      issueTitle,
-      description,
+      description: String(description || '').trim() || issueTitle,
       category,
       priority,
       status: assignedTo ? 'ASSIGNED' : 'OPEN',
-      blockRoomFromBooking: !!blockRoomFromBooking,
+      blockRoomFromBooking: blockRoom,
       reportedBy: req.user?._id,
       assignedTo: assignedTo || undefined
     });
 
-    await ticket.save();
-
-    if (roomId && blockRoomFromBooking) {
-      const room = await Room.findById(roomId);
-      if (room && room.status !== 'OCCUPIED') {
+    let warning = '';
+    if (room && blockRoom) {
+      if (room.status !== 'OCCUPIED') {
         room.status = 'MAINTENANCE';
+        room.currentReservation = undefined;
         await room.save();
+      }
+      const affected = await Reservation.countDocuments({
+        assignedRoom: room._id,
+        status: { $in: ['CONFIRMED', 'PENDING'] },
+        checkOutDate: { $gt: hotelDay() },
+        ...holdsRoom()
+      });
+      if (affected) {
+        warning = ` ${affected} coming booking${affected > 1 ? 's use' : ' uses'} this room: reception should give ${affected > 1 ? 'them' : 'it'} another room if the repair takes long.`;
       }
     }
 
-    await logAuditAction(req, 'CREATE_MAINTENANCE_TICKET', 'MaintenanceTicket', ticket._id.toString(), `Created ticket #${ticketNumber}: ${issueTitle}`);
-
-    res.status(201).json({ message: 'Maintenance ticket created', ticket });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await Notification.create({
+      title: `New repair: ${room ? `Room ${room.roomNumber}` : facilityArea || 'Hotel'}`,
+      message: `${issueTitle}.${warning}`,
+      type: 'MAINTENANCE_ALERT',
+      referenceId: String(ticket._id),
+      referenceModel: 'MaintenanceTicket',
+      targetRoles: ['MAINTENANCE', 'HOTEL_MANAGER', ...(blockRoom ? ['RECEPTIONIST'] : [])]
+    });
+    await logAuditAction(req, 'CREATE_MAINTENANCE_TICKET', 'MaintenanceTicket', String(ticket._id), `Ticket ${ticket.ticketNumber}: ${issueTitle}`);
+    res.status(201).json({ message: `Repair ${ticket.ticketNumber} was reported.${warning}`, ticket });
+  } catch (error) {
+    sendError(res, error);
   }
+};
+
+/** After a repair: reopen the room and tell the guest who reported it. */
+const finishTicket = async (ticket: IMaintenanceTicket, req: AuthenticatedRequest): Promise<void> => {
+  if (ticket.guestServiceRequest) {
+    await GuestServiceRequest.updateOne(
+      { _id: ticket.guestServiceRequest, status: { $ne: 'COMPLETED' } },
+      { status: 'COMPLETED', completedAt: new Date(), completedBy: req.user?._id }
+    );
+  }
+  const room = ticket.room ? await Room.findById(ticket.room) : null;
+  if (room && room.status === 'MAINTENANCE') {
+    // Repairs leave dust and tools, so the room is cleaned before it is sold again
+    room.cleanStatus = 'DIRTY';
+    room.status = await emptyRoomStatus(room);
+    await room.save();
+    if (room.status === 'DIRTY') {
+      await queueCleaning(room._id as any, 'TOUCH_UP', `Clean after repair: ${ticket.issueTitle}`);
+    }
+  }
+  await Notification.create({
+    title: `Repair finished${room ? `: Room ${room.roomNumber}` : ''}`,
+    message: `${ticket.issueTitle}.${room?.status === 'DIRTY' ? ' The room was sent to housekeeping.' : ''}`,
+    type: 'MAINTENANCE_ALERT',
+    referenceId: String(ticket._id),
+    referenceModel: 'MaintenanceTicket',
+    targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER', 'HOUSEKEEPING']
+  });
 };
 
 export const updateMaintenanceTicket = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
     const { status, assignedTo, resolutionNotes, cost } = req.body;
+    if (status && !STATUSES.includes(status)) throw new HttpError(400, 'Unknown repair status.');
+    const ticket = await MaintenanceTicket.findById(req.params.id);
+    if (!ticket) throw new HttpError(404, 'Repair not found.');
 
-    const ticket = await MaintenanceTicket.findById(id);
-    if (!ticket) {
-      res.status(404).json({ error: 'Ticket not found' });
-      return;
-    }
-
+    const wasOpen = OPEN_STATUSES.includes(ticket.status);
     if (status) ticket.status = status;
-    if (assignedTo !== undefined) ticket.assignedTo = assignedTo;
-    if (resolutionNotes) ticket.resolutionNotes = resolutionNotes;
-    if (cost !== undefined) ticket.cost = Number(cost);
-
-    if (status === 'RESOLVED' || status === 'CLOSED') {
-      ticket.resolvedAt = new Date();
-      if (status === 'CLOSED') ticket.closedAt = new Date();
-
-      // If room was blocked by maintenance, restore room status
-      if (ticket.room && ticket.blockRoomFromBooking) {
-        const room = await Room.findById(ticket.room);
-        if (room && room.status === 'MAINTENANCE') {
-          room.status = 'DIRTY'; // Needs touchup/inspection before guests enter
-          room.cleanStatus = 'DIRTY';
-          await room.save();
-        }
+    if (assignedTo !== undefined) {
+      if (assignedTo && !(await User.exists({ _id: assignedTo, isActive: true }))) {
+        throw new HttpError(400, 'Please choose an active staff member.');
       }
+      ticket.assignedTo = assignedTo || undefined;
+      if (assignedTo && !status && ticket.status === 'OPEN') ticket.status = 'ASSIGNED';
     }
+    if (resolutionNotes) ticket.resolutionNotes = resolutionNotes;
+    if (cost !== undefined) ticket.cost = Math.max(0, Number(cost) || 0);
 
+    const isOpen = OPEN_STATUSES.includes(ticket.status);
+    if (wasOpen && !isOpen) ticket.resolvedAt = new Date();
+    if (status === 'CLOSED') ticket.closedAt = new Date();
     await ticket.save();
 
-    await logAuditAction(req, 'UPDATE_MAINTENANCE_TICKET', 'MaintenanceTicket', ticket._id.toString(), `Updated ticket #${ticket.ticketNumber} to ${ticket.status}`);
-
-    res.json({ message: 'Ticket updated', ticket });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-};
-
-export const dispatchGuestRequestToMaintenance = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const { assignedStaffId, staffNotes } = req.body;
-
-    const request = await GuestServiceRequest.findById(id).populate('room');
-    if (!request) {
-      res.status(404).json({ error: 'Guest service request not found' });
-      return;
+    if (wasOpen && !isOpen) {
+      await finishTicket(ticket, req);
+    } else if (isOpen && ticket.guestServiceRequest) {
+      await GuestServiceRequest.updateOne({ _id: ticket.guestServiceRequest, status: 'PENDING' }, { status: 'IN_PROGRESS' });
     }
 
-    request.status = 'IN_PROGRESS';
-    if (assignedStaffId) {
-      const staffUser = await User.findById(assignedStaffId);
-      request.assignedStaff = assignedStaffId;
-      request.assignedStaffName = staffUser?.name || 'Technician';
-    }
-    await request.save();
-
-    // Create or link MaintenanceTicket
-    const ticketNumber = `MNT-REQ-${Date.now().toString().slice(-4)}`;
-    const ticket = await MaintenanceTicket.create({
-      ticketNumber,
-      room: (request.room as any)?._id || request.room,
-      issueTitle: request.item,
-      description: `In-room guest request from Room ${request.roomNumber}: ${request.item}. Notes: ${staffNotes || request.specialInstructions || 'None'}`,
-      category: 'PLUMBING',
-      priority: request.priority === 'URGENT' ? 'HIGH' : 'MEDIUM',
-      status: assignedStaffId ? 'ASSIGNED' : 'IN_PROGRESS',
-      reportedBy: req.user?._id,
-      assignedTo: assignedStaffId || undefined
-    });
-
-    await logAuditAction(
-      req,
-      'DISPATCH_MAINTENANCE_REQUEST',
-      'GuestServiceRequest',
-      request._id.toString(),
-      `Dispatched guest maintenance request "${request.item}" for Room ${request.roomNumber} (Assigned: ${request.assignedStaffName || 'Team Queue'})`
-    );
-
-    res.json({
-      message: `Maintenance request for Room ${request.roomNumber} dispatched successfully!`,
-      request,
-      ticket
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-};
-
-export const resolveGuestMaintenanceRequest = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const { resolutionNotes } = req.body;
-
-    const request = await GuestServiceRequest.findById(id).populate('room');
-    if (!request) {
-      res.status(404).json({ error: 'Guest service request not found' });
-      return;
-    }
-
-    request.status = 'COMPLETED';
-    request.completedAt = new Date();
-    request.completedBy = req.user?._id;
-    await request.save();
-
-    // Mark any linked Maintenance tickets as RESOLVED
-    if (request.room) {
-      await MaintenanceTicket.updateMany(
-        { room: (request.room as any)?._id || request.room, status: { $in: ['OPEN', 'ASSIGNED', 'IN_PROGRESS'] } },
-        { status: 'RESOLVED', resolvedAt: new Date(), resolutionNotes: resolutionNotes || 'Repaired by engineering staff' }
-      );
-    }
-
-    // Send PMS Notification to Reception & Hotel Manager
-    const roomNum = request.roomNumber || (request.room as any)?.roomNumber || 'Unknown';
-    await Notification.create({
-      title: `🔧 Room ${roomNum} Maintenance Resolved`,
-      message: `Engineering completed maintenance for Room ${roomNum}: "${request.item}".`,
-      type: 'ROOM_READY',
-      referenceId: request.room ? (request.room as any)?._id?.toString() || request.room.toString() : undefined,
-      referenceModel: 'Room',
-      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER'],
-      isRead: false
-    });
-
-    await logAuditAction(
-      req,
-      'RESOLVE_GUEST_MAINTENANCE',
-      'GuestServiceRequest',
-      request._id.toString(),
-      `Resolved guest maintenance request "${request.item}" for Room ${roomNum}`
-    );
-
-    res.json({
-      message: `Maintenance request for Room ${roomNum} resolved and completed!`,
-      request
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(req, 'UPDATE_MAINTENANCE_TICKET', 'MaintenanceTicket', String(ticket._id), `Ticket ${ticket.ticketNumber}: ${ticket.status}`);
+    res.json({ message: `Repair ${ticket.ticketNumber} is ${ticket.status.replace('_', ' ').toLowerCase()}.`, ticket });
+  } catch (error) {
+    sendError(res, error);
   }
 };

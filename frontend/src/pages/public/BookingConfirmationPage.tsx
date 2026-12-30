@@ -1,430 +1,234 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { 
-  CheckCircle2, 
-  Printer, 
-  Download, 
-  Calendar, 
-  Users, 
-  Bed, 
-  MapPin, 
-  Phone, 
-  Mail, 
-  ShieldCheck, 
-  ArrowLeft,
-  ExternalLink,
-  Sparkles,
-  RefreshCw
-} from 'lucide-react';
-import { useCurrency } from '../../context/CurrencyContext';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Clock, CreditCard, Printer, RefreshCw, XCircle } from 'lucide-react';
 import api from '../../api/client';
+import { ErrorState, LoadingRows } from '../../components/common/PageStates';
+import { toast } from '../../components/common/Feedback';
+import { formatDay } from '../../lib/dates';
+import { errorMessage } from '../../lib/errors';
+import { telHref, useHotelInfo } from '../../lib/hotel';
+import { readable } from '../../lib/labels';
+import { birr } from '../../lib/money';
+
+const PAYMENT_TEXT: Record<string, string> = {
+  PENDING: 'Not paid yet',
+  PARTIAL: 'Part paid',
+  PAID: 'Paid',
+  FAILED: 'Payment failed',
+  REFUNDED: 'Refunded'
+};
+
+const button =
+  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50';
 
 export const BookingConfirmationPage: React.FC = () => {
   const { bookingNumber } = useParams<{ bookingNumber: string }>();
   const [searchParams] = useSearchParams();
-  const { formatPrice } = useCurrency();
+  const hotel = useHotelInfo();
+  // tx_ref is ours; Chapa may add trx_ref to the return address
+  const returnedRef = searchParams.get('tx_ref') || searchParams.get('trx_ref');
 
-  const chapaTxRef = searchParams.get('chapa_tx_ref') || searchParams.get('tx_ref') || searchParams.get('trx_ref') || searchParams.get('reference');
-  const [chapaVerified, setChapaVerified] = useState<boolean>(false);
-  const [verifyingChapa, setVerifyingChapa] = useState<boolean>(false);
-  const [initiatingChapa, setInitiatingChapa] = useState<boolean>(false);
+  const [booking, setBooking] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [opening, setOpening] = useState(false);
 
-  const [booking, setBooking] = useState<any | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const { data } = await api.get(`/public/booking/${encodeURIComponent(bookingNumber || '')}`);
+    setBooking(data.reservation);
+    return data.reservation;
+  }, [bookingNumber]);
 
-  const fetchAndVerify = async () => {
-    // 1. Fetch reservation details immediately to unblock UI rendering instantly
-    if (bookingNumber) {
+  /** Ask Chapa whether a payment arrived, then show the booking as it is now. */
+  const checkPayment = useCallback(
+    async (reference: string, quiet = false) => {
+      setChecking(true);
       try {
-        const res = await api.get(`/public/booking/${bookingNumber}`);
-        setBooking(res.data.reservation);
-        setLoading(false);
-      } catch (err: any) {
-        setError(err.response?.data?.error || 'Unable to retrieve reservation details.');
-        setLoading(false);
-        return;
-      }
-    }
-
-    // 2. Concurrently verify payment with Chapa in background if returning with tx_ref
-    const refToVerify = chapaTxRef;
-    if (refToVerify) {
-      setVerifyingChapa(true);
-      try {
-        const verifyRes = await api.get(`/public/chapa/verify/${refToVerify}`, { timeout: 8000 });
-        if (verifyRes.data?.verified) {
-          setChapaVerified(true);
-          if (verifyRes.data?.reservation) {
-            setBooking(verifyRes.data.reservation);
-          } else if (bookingNumber) {
-            const refreshed = await api.get(`/public/booking/${bookingNumber}`);
-            setBooking(refreshed.data.reservation);
-          }
-        }
-      } catch (e) {
-        console.warn('Chapa verification warning:', e);
+        const { data } = await api.get(`/public/chapa/verify/${encodeURIComponent(reference)}`);
+        await load();
+        if (!data.verified && !quiet) toast.error(data.message || 'Chapa has not confirmed the payment yet.');
+      } catch (err) {
+        if (!quiet) toast.error(errorMessage(err, 'We could not check the payment. Please try again.'));
       } finally {
-        setVerifyingChapa(false);
+        setChecking(false);
       }
-    } else if (bookingNumber) {
-      // Auto-check if booking is pending and has a reference
-      try {
-        const checkRes = await api.get(`/public/booking/${bookingNumber}`);
-        const r = checkRes.data.reservation;
-        if (r?.paymentMethod === 'CHAPA' && r?.paymentStatus === 'PENDING' && r?.paymentGatewayReference) {
-          const backgroundVerify = await api.get(`/public/chapa/verify/${r.paymentGatewayReference}`);
-          if (backgroundVerify.data?.verified) {
-            setChapaVerified(true);
-            const refreshed = await api.get(`/public/booking/${bookingNumber}`);
-            setBooking(refreshed.data.reservation);
-          }
-        }
-      } catch (_) {}
+    },
+    [load]
+  );
+
+  const start = useCallback(async () => {
+    setError('');
+    setBooking(null);
+    try {
+      const reservation = await load();
+      const reference = returnedRef || reservation.paymentGatewayReference;
+      if (reference && reservation.paymentStatus === 'PENDING') await checkPayment(reference, true);
+    } catch (err) {
+      setError(errorMessage(err, 'We could not open this booking.'));
     }
-  };
+  }, [load, checkPayment, returnedRef]);
 
   useEffect(() => {
-    fetchAndVerify();
-  }, [bookingNumber, chapaTxRef]);
+    start();
+  }, [start]);
 
-  const handlePayWithChapa = async () => {
-    if (!booking) return;
-    setInitiatingChapa(true);
+  const pay = async () => {
+    setOpening(true);
     try {
-      const res = await api.post('/public/chapa/initialize', {
-        reservationId: booking._id,
-        folioId: booking.folio?._id || booking.folio || undefined,
-        clientUrl: window.location.origin,
-        amount: booking.pricing?.total,
-        email: booking.guest?.email,
-        firstName: booking.guest?.firstName,
-        lastName: booking.guest?.lastName,
-        phone: booking.guest?.phone,
-        returnUrl: `${window.location.origin}/booking/confirmation/${booking.bookingNumber}?chapa_status=success`
-      });
-
-      if (res.data?.checkoutUrl) {
-        window.location.href = res.data.checkoutUrl;
-      } else {
-        alert('Could not generate Chapa checkout URL. Please try again.');
-      }
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to initialize Chapa payment session.');
-    } finally {
-      setInitiatingChapa(false);
+      const { data } = await api.post('/public/chapa/initialize', { bookingNumber });
+      window.location.href = data.checkoutUrl;
+    } catch (err) {
+      toast.error(errorMessage(err, 'The payment page could not be opened. Please try again.'));
+      setOpening(false);
     }
   };
 
-  const handleVerifyNow = async () => {
-    const ref = chapaTxRef || booking?.paymentGatewayReference;
-    if (!ref) {
-      alert('No Chapa transaction reference found to verify.');
-      return;
-    }
-    setVerifyingChapa(true);
-    try {
-      const verifyRes = await api.get(`/public/chapa/verify/${ref}`);
-      if (verifyRes.data?.verified) {
-        setChapaVerified(true);
-        const res = await api.get(`/public/booking/${bookingNumber}`);
-        setBooking(res.data.reservation);
-      } else {
-        alert(verifyRes.data?.message || 'Payment has not been confirmed by Chapa yet.');
-      }
-    } catch (e: any) {
-      alert(e.response?.data?.error || 'Could not verify payment with Chapa.');
-    } finally {
-      setVerifyingChapa(false);
-    }
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  if (loading) {
+  if (error) {
     return (
-      <div className="min-h-screen bg-stone-50 flex items-center justify-center p-6 text-stone-500">
-        Retrieving official booking voucher...
+      <div className="min-h-[60vh] bg-stone-50 py-10">
+        <ErrorState message={error} onRetry={start} />
+        <p className="text-center text-sm text-stone-600">
+          Need help? Call reception on{' '}
+          <a href={telHref(hotel.phone)} className="font-semibold text-gold-dark underline">
+            {hotel.phone}
+          </a>
+        </p>
+      </div>
+    );
+  }
+  if (!booking) {
+    return (
+      <div className="mx-auto min-h-[60vh] max-w-3xl px-4 py-12">
+        <LoadingRows label="Loading your booking" />
       </div>
     );
   }
 
-  if (error || !booking) {
-    return (
-      <div className="min-h-screen bg-stone-50 flex flex-col items-center justify-center p-6 text-center">
-        <h2 className="font-serif text-2xl font-bold text-stone-900 mb-2">Reservation Not Found</h2>
-        <p className="text-xs text-stone-500 mb-6">{error || 'Could not locate booking record.'}</p>
-        <Link
-          to="/"
-          className="bg-stone-900 text-gold-light px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider"
-        >
-          Return to Home
-        </Link>
-      </div>
-    );
-  }
+  const { status, paymentStatus, pricing = {}, roomType, guest } = booking;
+  const ended = status === 'CANCELLED' || status === 'NO_SHOW';
+  const paid = paymentStatus === 'PAID';
+  const awaitingPayment = !ended && status === 'PENDING' && !paid;
+  const canPayOnline = !paid && ['PENDING', 'CONFIRMED'].includes(status);
+  const reference = returnedRef || booking.paymentGatewayReference;
 
-  const checkInFormatted = new Date(booking.checkInDate).toLocaleDateString('en-US', {
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
+  const headline = ended
+    ? { Icon: XCircle, box: 'border-rose-200 bg-rose-50 text-rose-900', title: status === 'NO_SHOW' ? 'This booking has ended' : 'This booking is cancelled', text: 'To stay with us, please make a new booking or call reception.' }
+    : awaitingPayment
+      ? { Icon: Clock, box: 'border-amber-300 bg-amber-50 text-amber-950', title: 'One step left: payment', text: `We hold your room for one hour. Pay ${birr(pricing.total)} to confirm it.` }
+      : { Icon: CheckCircle2, box: 'border-emerald-200 bg-emerald-50 text-emerald-950', title: 'Your booking is confirmed', text: paid ? 'Your payment arrived. We look forward to seeing you.' : 'You can pay at reception when you arrive. We look forward to seeing you.' };
 
-  const checkOutFormatted = new Date(booking.checkOutDate).toLocaleDateString('en-US', {
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
+  const line = (label: string, value: React.ReactNode) => (
+    <div className="flex justify-between gap-4">
+      <dt className="text-stone-600">{label}</dt>
+      <dd className="text-right font-medium text-stone-900">{value}</dd>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-stone-50 py-12 px-4 sm:px-8">
-      <div className="max-w-3xl mx-auto space-y-6">
-        {/* Pending Chapa Payment Banner (When guest needs to pay or verify) */}
-        {booking.paymentMethod === 'CHAPA' && booking.paymentStatus === 'PENDING' && !chapaVerified ? (
-          <div className="no-print bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 rounded-2xl p-6 text-amber-950 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start space-x-3.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-200/70 flex items-center justify-center text-amber-800 shrink-0 mt-0.5">
-                  <RefreshCw className={`w-5 h-5 ${verifyingChapa ? 'animate-spin' : ''}`} />
-                </div>
-                <div>
-                  <h2 className="font-serif text-xl font-bold text-amber-950">Awaiting Chapa Payment Confirmation</h2>
-                  <p className="text-xs text-amber-800 mt-1">
-                    Booking #{booking.bookingNumber} is registered. Please complete your transaction of <strong>{formatPrice(booking.pricing?.total || 0)}</strong> via Chapa to finalize and confirm your stay.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 sm:shrink-0">
-                <button
-                  onClick={handlePayWithChapa}
-                  disabled={initiatingChapa}
-                  className="inline-flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all shadow-sm"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  <span>{initiatingChapa ? 'Connecting to Chapa...' : 'Pay Now via Chapa'}</span>
-                </button>
-
-                <button
-                  onClick={handleVerifyNow}
-                  disabled={verifyingChapa}
-                  className="inline-flex items-center space-x-1.5 bg-white hover:bg-amber-100/60 text-amber-900 border border-amber-300 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all shadow-2xs"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${verifyingChapa ? 'animate-spin' : ''}`} />
-                  <span>{verifyingChapa ? 'Checking...' : 'Verify Status'}</span>
-                </button>
-              </div>
+    <div className="min-h-screen bg-stone-50 px-4 py-8 sm:px-8 sm:py-12">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div role="status" className={`rounded-2xl border p-5 sm:p-6 ${headline.box}`}>
+          <div className="flex items-start gap-3">
+            <headline.Icon className="mt-1 h-7 w-7 shrink-0" />
+            <div>
+              <h1 className="font-serif text-2xl font-bold">{headline.title}</h1>
+              <p className="mt-1 text-sm">{headline.text}</p>
             </div>
           </div>
-        ) : (
-          /* Success Alert Banner (Hidden when printing) */
-          <div className="no-print bg-emerald-50 border border-emerald-200 rounded-2xl p-6 text-emerald-900 shadow-sm flex items-start space-x-4">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <h1 className="font-serif text-2xl font-bold">Booking Confirmed!</h1>
-              <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
-                Thank you, <strong>{booking.guest?.fullName || `${booking.guest?.firstName} ${booking.guest?.lastName}`}</strong>. Your reservation has been guaranteed and dispatched directly into the Hotel Management System.
-              </p>
-            </div>
-            <div className="flex items-center space-x-2 shrink-0">
+          <div className="mt-5 flex flex-wrap gap-2 sm:pl-10">
+            {canPayOnline && (
               <button
-                onClick={handlePrint}
-                className="inline-flex items-center space-x-1.5 bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-2xs"
+                type="button"
+                onClick={pay}
+                disabled={opening || checking}
+                className={`${button} ${awaitingPayment ? 'bg-stone-900 text-white hover:bg-stone-800' : 'border border-stone-300 bg-white text-stone-800 hover:bg-stone-50'}`}
               >
-                <Printer className="w-4 h-4" />
-                <span>Print</span>
+                <CreditCard className="h-4 w-4" />
+                {opening ? 'Opening Chapa…' : awaitingPayment ? 'Pay with Chapa' : 'Pay online now'}
               </button>
-            </div>
+            )}
+            {canPayOnline && reference && (
+              <button type="button" onClick={() => checkPayment(reference)} disabled={checking || opening} className={`${button} border border-stone-300 bg-white text-stone-800 hover:bg-stone-50`}>
+                <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />
+                {checking ? 'Checking payment…' : 'I have paid, check again'}
+              </button>
+            )}
+            {!awaitingPayment && !ended && (
+              <button type="button" onClick={() => window.print()} className={`${button} border border-stone-300 bg-white text-stone-800 hover:bg-stone-50`}>
+                <Printer className="h-4 w-4" />
+                Print
+              </button>
+            )}
           </div>
-        )}
+        </div>
 
-        {/* Chapa Payment Verification Status */}
-        {verifyingChapa && (
-          <div className="no-print bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-center space-x-2.5">
-            <RefreshCw className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
-            <span>Verifying real-time transaction with Chapa payment gateway...</span>
-          </div>
-        )}
-
-        {(chapaVerified || (booking.paymentMethod === 'CHAPA' && booking.paymentStatus === 'PAID')) && (
-          <div className="no-print bg-emerald-50/80 border border-emerald-300 rounded-2xl p-4 text-xs text-emerald-950 flex items-center justify-between shadow-2xs">
-            <div className="flex items-center space-x-2.5">
-              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-              <div>
-                <span className="font-bold block">Payment Confirmed via Chapa Gateway</span>
-                <span className="text-[11px] text-emerald-700">
-                  Transaction ref: {booking.paymentGatewayReference || chapaTxRef || 'CHAPA-AUTH'}
-                </span>
-              </div>
+        <article className="print-area rounded-2xl border border-stone-200 bg-white p-5 text-sm shadow-sm sm:p-8">
+          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-200 pb-5">
+            <div>
+              <p className="font-serif text-xl font-bold text-stone-900">Grand View Hotel & Suites</p>
+              <p className="mt-0.5 text-xs text-stone-500">{hotel.address}</p>
             </div>
-            <span className="bg-emerald-200/80 text-emerald-950 font-bold px-2.5 py-1 rounded-lg text-[10px] uppercase font-mono tracking-wider">
-              Test Verified
-            </span>
-          </div>
-        )}
-
-        {/* OFFICIAL RESERVATION VOUCHER CARD (Optimized for Screen & Print) */}
-        <div className="bg-white rounded-2xl border border-stone-200 shadow-lg overflow-hidden p-8 sm:p-10 text-stone-900">
-          {/* Voucher Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-8 border-b border-stone-200 gap-4">
-            <div className="flex items-center space-x-3">
-              <div className="w-12 h-12 rounded-full bg-stone-900 border border-gold flex items-center justify-center text-gold font-serif font-bold text-2xl">
-                G
-              </div>
-              <div>
-                <span className="font-serif text-2xl font-bold tracking-wide text-stone-900 block leading-tight">
-                  GRAND VIEW
-                </span>
-                <span className="text-[10px] tracking-[0.25em] uppercase text-stone-500 font-semibold block">
-                  Hotel & Suites • Addis Ababa
-                </span>
-              </div>
-            </div>
-
             <div className="sm:text-right">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-                Booking Reference #
-              </span>
-              <span className="font-serif text-2xl font-bold text-stone-900 tracking-wider">
-                #{booking.bookingNumber}
-              </span>
-              <span className="inline-block mt-1 px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
-                {booking.status}
-              </span>
+              <p className="text-xs text-stone-500">Booking number</p>
+              <p className="font-serif text-xl font-bold text-stone-900">{booking.bookingNumber}</p>
+              <p className="text-xs font-semibold text-stone-600">{readable(status)}</p>
             </div>
-          </div>
+          </header>
 
-          {/* Stay Specifics */}
-          <div className="py-8 border-b border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block mb-1">
-                Guest Name
-              </span>
-              <span className="text-base font-bold text-stone-900 block">
-                {booking.guest?.fullName || `${booking.guest?.firstName} ${booking.guest?.lastName}`}
-              </span>
-              <span className="text-xs text-stone-500">{booking.guest?.email}</span>
-            </div>
-
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block mb-1">
-                Check-in Date
-              </span>
-              <span className="text-base font-bold text-stone-900 block">
-                {checkInFormatted}
-              </span>
-              <span className="text-xs text-stone-500">From 14:00 PM onwards</span>
-            </div>
-
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block mb-1">
-                Check-out Date
-              </span>
-              <span className="text-base font-bold text-stone-900 block">
-                {checkOutFormatted}
-              </span>
-              <span className="text-xs text-stone-500">Until 11:00 AM</span>
-            </div>
-          </div>
-
-          {/* Reserved Accommodation Details */}
-          <div className="py-8 border-b border-stone-200">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-stone-400 mb-4">
-              Accommodation Summary
-            </h3>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-stone-50 p-5 rounded-xl border border-stone-200 gap-4">
-              <div>
-                <h4 className="font-serif text-xl font-bold text-stone-900">
-                  {booking.roomType?.name}
-                </h4>
-                <div className="flex flex-wrap items-center gap-4 text-xs text-stone-600 mt-1">
-                  <span>{booking.nights} Night{booking.nights > 1 ? 's' : ''}</span>
-                  <span>•</span>
-                  <span>{booking.adults} Adult{booking.adults > 1 ? 's' : ''} {booking.children > 0 ? `, ${booking.children} Child` : ''}</span>
-                  <span>•</span>
-                  <span>{booking.roomType?.bedType}</span>
+          <div className="grid gap-x-10 gap-y-6 py-6 sm:grid-cols-2">
+            <section>
+              <h2 className="mb-3 font-serif text-lg font-bold text-stone-900">Your stay</h2>
+              <dl className="space-y-2">
+                {line('Check-in', `${formatDay(booking.checkInDate)}, from ${hotel.checkInTime}`)}
+                {line('Check-out', `${formatDay(booking.checkOutDate)}, by ${hotel.checkOutTime}`)}
+                {line('Room', roomType?.name)}
+                {line('Bed', roomType?.bedType)}
+                {line('Meals', roomType?.mealPlan)}
+                {line('Guests', `${booking.adults} adult${booking.adults === 1 ? '' : 's'}${booking.children ? `, ${booking.children} child${booking.children === 1 ? '' : 'ren'}` : ''}`)}
+              </dl>
+            </section>
+            <section>
+              <h2 className="mb-3 font-serif text-lg font-bold text-stone-900">Price</h2>
+              <dl className="space-y-2">
+                {line(`${birr(pricing.roomRatePerNight)} × ${booking.nights} night${booking.nights === 1 ? '' : 's'}`, birr(pricing.subtotal))}
+                {!!pricing.discount && line('Discount', `− ${birr(pricing.discount)}`)}
+                {line('VAT', birr(pricing.tax))}
+                {line('Service charge', birr(pricing.serviceCharge))}
+                <div className="flex items-baseline justify-between gap-4 border-t border-stone-200 pt-3">
+                  <dt className="font-semibold text-stone-900">Total</dt>
+                  <dd className="font-serif text-xl font-bold text-stone-900">{birr(pricing.total)}</dd>
                 </div>
-                <span className="text-xs text-emerald-700 font-semibold mt-1 block">
-                  {booking.roomType?.mealPlan || 'Breakfast Included'}
-                </span>
-              </div>
-
-              <div className="text-right">
-                <span className="text-xs text-stone-500 block">Daily Room Rate:</span>
-                <span className="text-lg font-bold text-stone-900 font-serif">
-                  {formatPrice(booking.pricing?.roomRatePerNight || 0)}
-                </span>
-              </div>
-            </div>
+                {line('Payment', PAYMENT_TEXT[paymentStatus] || readable(paymentStatus))}
+              </dl>
+            </section>
           </div>
 
-          {/* Financial Breakdown */}
-          <div className="py-8 border-b border-stone-200">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-stone-400 mb-4">
-              Payment & Charge Breakdown
-            </h3>
-            <div className="space-y-2 text-xs text-stone-600">
-              <div className="flex justify-between">
-                <span>Room Charges ({booking.nights} Nights):</span>
-                <span>{formatPrice(booking.pricing?.subtotal || 0)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Value Added Tax (15% VAT):</span>
-                <span>{formatPrice(booking.pricing?.tax || 0)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Hospitality Service Charge (10%):</span>
-                <span>{formatPrice(booking.pricing?.serviceCharge || 0)}</span>
-              </div>
-              <div className="flex justify-between text-base font-bold text-stone-900 pt-3 border-t border-stone-200">
-                <span>Total Stay Amount:</span>
-                <span className="font-serif text-2xl text-stone-900">
-                  {formatPrice(booking.pricing?.total || 0)}
-                </span>
-              </div>
-              <div className="flex justify-between text-xs pt-1">
-                <span>Payment Method & Status:</span>
-                <span className="font-semibold text-stone-800 uppercase">
-                  {booking.paymentMethod?.replace(/_/g, ' ')} ({booking.paymentStatus})
-                </span>
-              </div>
-            </div>
-          </div>
+          <section className="border-t border-stone-200 pt-5">
+            <dl className="space-y-2">
+              {line('Guest', guest?.fullName)}
+              {guest?.email && line('Email', guest.email)}
+              {guest?.phone && line('Phone', guest.phone)}
+              {booking.specialRequests && line('Request', booking.specialRequests)}
+              {booking.promoCode && line('Offer code', `${booking.promoCode} (reception confirms it)`)}
+              {paid && booking.paymentGatewayReference && line('Payment reference', <span className="break-all">{booking.paymentGatewayReference}</span>)}
+            </dl>
+          </section>
 
-          {/* Hotel Location & Policies Footer */}
-          <div className="pt-8 grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-stone-500">
-            <div>
-              <span className="font-bold text-stone-700 uppercase tracking-wider block mb-1">
-                Hotel Location & Contact
-              </span>
-              <p>Cameroon Street, Bole Sub-City, Addis Ababa</p>
-              <p>Phone: +251 11 667 8000</p>
-              <p>Email: reservations@grandviewhotel.com</p>
-            </div>
-            <div>
-              <span className="font-bold text-stone-700 uppercase tracking-wider block mb-1">
-                Arrival Instructions
-              </span>
-              <p>Valid government photo ID or passport is required upon check-in.</p>
-              <p>Complimentary airport shuttle leaves Bole Terminal every 30 minutes.</p>
-            </div>
-          </div>
-        </div>
+          <footer className="mt-6 space-y-2 border-t border-stone-200 pt-5 text-xs leading-relaxed text-stone-600">
+            <p>{hotel.bookingPolicy}</p>
+            <p>{roomType?.cancellationPolicy || hotel.cancellationPolicy}</p>
+            <p>
+              Questions or changes: <a href={telHref(hotel.phone)} className="font-semibold text-stone-900">{hotel.phone}</a>,{' '}
+              <a href={`mailto:${hotel.email}`} className="break-all font-semibold text-stone-900">{hotel.email}</a>
+            </p>
+          </footer>
+        </article>
 
-        {/* Navigation Actions (Hidden when printing) */}
-        <div className="no-print flex items-center justify-center pt-4">
-          <Link
-            to="/"
-            className="inline-flex items-center space-x-2 text-stone-600 hover:text-stone-900 text-xs font-bold uppercase tracking-wider transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Return to Hotel Website</span>
+        <p className="text-center">
+          <Link to="/" className="text-sm font-semibold text-stone-600 underline underline-offset-4 hover:text-stone-900">
+            Back to the hotel website
           </Link>
-        </div>
+        </p>
       </div>
     </div>
   );

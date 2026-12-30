@@ -48,8 +48,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const res = await api.get('/auth/me');
           setUser(res.data.user);
           localStorage.setItem('hotel_pms_user', JSON.stringify(res.data.user));
-        } catch (err) {
-          logout();
+        } catch (err: any) {
+          // A short network problem must not sign staff out
+          if (err.response?.status === 401) logout();
         }
       }
       setIsLoading(false);

@@ -1,6 +1,6 @@
 import { Payment, IPayment, Folio, Reservation, PaymentProvider, PaymentGatewayStatus } from '../models/index.js';
 import { FolioService } from './folioService.js';
-import { Types } from 'mongoose';
+import { randomInt } from 'node:crypto';
 
 export interface InitializePaymentParams {
   folioId: string;
@@ -11,6 +11,8 @@ export interface InitializePaymentParams {
   paymentMethod: PaymentProvider;
   notes?: string;
   processedBy?: string;
+  transactionId?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export class PaymentService {
@@ -18,7 +20,7 @@ export class PaymentService {
    * Initializes a payment record in PENDING or PROCESSING state
    */
   public static async initializePayment(params: InitializePaymentParams): Promise<IPayment> {
-    const transactionId = `TXN-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const transactionId = params.transactionId || `TXN-${Date.now()}-${randomInt(1000, 10000)}`;
 
     const payment = new Payment({
       transactionId,
@@ -30,7 +32,8 @@ export class PaymentService {
       paymentMethod: params.paymentMethod,
       status: 'PENDING',
       notes: params.notes,
-      processedBy: params.processedBy
+      processedBy: params.processedBy,
+      metadata: params.metadata
     });
 
     await payment.save();

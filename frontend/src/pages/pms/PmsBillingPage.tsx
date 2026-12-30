@@ -1,628 +1,471 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Receipt, 
-  Search, 
-  Plus, 
-  DollarSign, 
-  Printer, 
-  CreditCard, 
-  CheckCircle2, 
-  Calendar, 
-  User, 
-  AlertCircle 
-} from 'lucide-react';
-import { Modal } from '../../components/common/Modal';
+import React, { useCallback, useEffect, useState } from 'react';
+import { CreditCard, Percent, Plus, Printer, Receipt, Search } from 'lucide-react';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { useCurrency } from '../../context/CurrencyContext';
+import { Modal } from '../../components/common/Modal';
+import { Button, Field, FilterTabs, FormActions, inputClass, PageHeader, Pager } from '../../components/common/Form';
+import { EmptyState, ErrorState, LoadingRows } from '../../components/common/PageStates';
+import { toast } from '../../components/common/Feedback';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTime, formatDay, formatShortDay } from '../../lib/dates';
+import { errorMessage } from '../../lib/errors';
+import { guestName, readable } from '../../lib/labels';
+import { birr, DESK_PAYMENT_METHODS } from '../../lib/money';
 import api from '../../api/client';
 
-export const PmsBillingPage: React.FC = () => {
-  const { formatPrice } = useCurrency();
+const CHARGES = [
+  { value: 'MINIBAR', label: 'Minibar' },
+  { value: 'LAUNDRY', label: 'Laundry' },
+  { value: 'SPA', label: 'Spa' },
+  { value: 'TRANSPORT', label: 'Transport' },
+  { value: 'ROOM_SERVICE', label: 'Room service' },
+  { value: 'OTHER', label: 'Other' }
+];
 
-  const [folios, setFolios] = useState<any[]>([]);
-  const [selectedFolio, setSelectedFolio] = useState<any | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+type Action = 'charge' | 'payment' | 'discount' | null;
 
-  // Add charge modal
-  const [addChargeModalOpen, setAddChargeModalOpen] = useState<boolean>(false);
-  const [chargeCategory, setChargeCategory] = useState<string>('MINIBAR');
-  const [chargeDesc, setChargeDesc] = useState<string>('');
-  const [chargeQty, setChargeQty] = useState<number>(1);
-  const [chargeUnitPrice, setChargeUnitPrice] = useState<string>('0');
+/** Subtotal, taxes, payments and what is left, for the bill and the invoice. */
+const Totals: React.FC<{ bill: any }> = ({ bill }) => (
+  <dl className="space-y-1.5 text-sm text-slate-600">
+    {[
+      ['Subtotal', bill.subtotal],
+      ['VAT', bill.taxTotal],
+      ['Service charge', bill.serviceChargeTotal],
+      ['Discount', -(bill.discountTotal || 0)]
+    ]
+      .filter(([label, value]) => value || label === 'Subtotal')
+      .map(([label, value]) => (
+        <div key={label} className="flex justify-between">
+          <dt>{label}</dt>
+          <dd className="tabular-nums">{birr(value as number)}</dd>
+        </div>
+      ))}
+    <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
+      <dt>Total</dt>
+      <dd className="tabular-nums">{birr(bill.grandTotal)}</dd>
+    </div>
+    <div className="flex justify-between">
+      <dt>Paid</dt>
+      <dd className="tabular-nums">{birr(bill.paidTotal)}</dd>
+    </div>
+    <div className="flex items-baseline justify-between border-t border-slate-200 pt-2 font-bold text-slate-900">
+      <dt>{bill.balance < 0 ? 'To give back to the guest' : 'Left to pay'}</dt>
+      <dd className="text-lg tabular-nums">{birr(Math.abs(bill.balance || 0))}</dd>
+    </div>
+  </dl>
+);
 
-  // Record payment modal
-  const [recordPaymentModalOpen, setRecordPaymentModalOpen] = useState<boolean>(false);
-  const [paymentAmount, setPaymentAmount] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<string>('CASH');
-  const [paymentNotes, setPaymentNotes] = useState<string>('');
-
-  // Invoice view modal
-  const [invoiceModalOpen, setInvoiceModalOpen] = useState<boolean>(false);
-  const [invoiceData, setInvoiceData] = useState<any | null>(null);
-
-  const fetchFolios = async () => {
-    setLoading(true);
-    try {
-      // Get all active reservations with folios
-      const res = await api.get('/pms/reservations', { params: { limit: 50 } });
-      const reservations = res.data.reservations || [];
-
-      // Fetch details for first few reservations to extract folios
-      const loadedFolios: any[] = [];
-      for (const r of reservations.slice(0, 15)) {
-        try {
-          const detailRes = await api.get(`/pms/reservations/${r._id}`);
-          if (detailRes.data.folio) {
-            loadedFolios.push({
-              ...detailRes.data.folio,
-              reservationData: r
-            });
-          }
-        } catch (e) {}
-      }
-
-      setFolios(loadedFolios);
-      if (loadedFolios.length > 0 && !selectedFolio) {
-        setSelectedFolio(loadedFolios[0]);
-      }
-    } catch (e) {
-      console.error('Failed to load folios', e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchFolios();
-  }, []);
-
-  const handleAddCharge = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedFolio) return;
-
-    try {
-      const res = await api.post(`/pms/folios/${selectedFolio._id}/charges`, {
-        category: chargeCategory,
-        description: chargeDesc,
-        quantity: Number(chargeQty),
-        unitPrice: Number(chargeUnitPrice)
-      });
-      setSelectedFolio(res.data.folio);
-      setAddChargeModalOpen(false);
-      setChargeDesc('');
-      setChargeUnitPrice('0');
-      fetchFolios();
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to post charge');
-    }
-  };
-
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedFolio) return;
-
-    try {
-      const res = await api.post(`/pms/folios/${selectedFolio._id}/payments`, {
-        amount: Number(paymentAmount),
-        paymentMethod,
-        notes: paymentNotes
-      });
-      setSelectedFolio(res.data.folio);
-      setRecordPaymentModalOpen(false);
-      setPaymentAmount('');
-      fetchFolios();
-    } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to record payment');
-    }
-  };
-
-  const handleOpenInvoice = async (folioId: string) => {
-    try {
-      const res = await api.get(`/pms/folios/${folioId}/invoice`);
-      setInvoiceData(res.data);
-      setInvoiceModalOpen(true);
-    } catch (e) {
-      alert('Failed to load invoice');
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Receipt className="w-5 h-5 text-gold-dark" />
-            <h1 className="font-serif text-2xl font-bold text-slate-900">Billing & Guest Folio Center</h1>
+const Invoice: React.FC<{ invoice: any | null; onClose: () => void }> = ({ invoice, onClose }) => (
+  <Modal isOpen={!!invoice} onClose={onClose} title="Invoice" maxWidth="3xl">
+    {invoice && (
+      <div className="space-y-4">
+        <div className="no-print flex justify-end">
+          <Button icon={Printer} onClick={() => window.print()}>
+            Print
+          </Button>
+        </div>
+        <div className="print-area space-y-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-900 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
+            <div>
+              <h2 className="font-serif text-2xl font-bold">{invoice.hotel?.hotelName}</h2>
+              <p className="mt-1 text-xs text-slate-600">{invoice.hotel?.legalName}</p>
+              <p className="text-xs text-slate-600">
+                {[invoice.hotel?.address?.street, invoice.hotel?.address?.city].filter(Boolean).join(', ')}
+              </p>
+              <p className="text-xs text-slate-600">{invoice.hotel?.contact?.phone}</p>
+              <p className="text-xs text-slate-600">TIN: 0048192841, VAT Reg: ET-9920194</p>
+            </div>
+            <div className="sm:text-right">
+              <p className="text-xs text-slate-500">Tax invoice</p>
+              <p className="text-lg font-bold">{invoice.invoiceNumber}</p>
+              <p className="text-xs text-slate-600">{formatDay(invoice.invoiceDate)}</p>
+            </div>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Real-time room charges, restaurant posting, minibar/laundry additions, payments, and official VAT invoices.
-          </p>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <p className="text-xs text-slate-500">Guest</p>
+              <p className="font-semibold">{guestName(invoice.guest)}</p>
+              {!invoice.guest?.email?.endsWith('@hotel.guest') && <p className="text-slate-600">{invoice.guest?.email}</p>}
+              <p className="text-slate-600">{invoice.guest?.phone}</p>
+            </div>
+            <div className="sm:text-right">
+              <p className="text-xs text-slate-500">Stay</p>
+              <p className="font-semibold">{invoice.room ? `Room ${invoice.room.roomNumber}` : invoice.reservation?.roomType?.name}</p>
+              <p className="text-slate-600">
+                {formatShortDay(invoice.reservation?.checkInDate)} to {formatDay(invoice.reservation?.checkOutDate)}
+              </p>
+              <p className="text-slate-600">Booking #{invoice.reservation?.bookingNumber}</p>
+            </div>
+          </div>
+
+          <table className="w-full text-left">
+            <thead className="border-b border-slate-300 text-xs text-slate-500">
+              <tr>
+                <th className="py-2 pr-2 font-semibold">Description</th>
+                <th className="px-2 py-2 text-right font-semibold">Qty</th>
+                <th className="px-2 py-2 text-right font-semibold">Price</th>
+                <th className="py-2 pl-2 text-right font-semibold">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {invoice.items?.map((item: any, index: number) => (
+                <tr key={item._id || index}>
+                  <td className="py-2 pr-2">{item.description}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{item.quantity}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{birr(item.unitPrice)}</td>
+                  <td className="whitespace-nowrap py-2 pl-2 text-right tabular-nums">{birr(item.subtotal)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="sm:ml-auto sm:max-w-xs">
+            <Totals bill={invoice.totals} />
+          </div>
         </div>
       </div>
+    )}
+  </Modal>
+);
 
-      {/* WORKSPACE: LEFT FOLIOS LIST / RIGHT FOLIO LEDGER */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT 4 COLS: RECENT FOLIOS */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-3">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-1">
-            Active Stay Folios ({folios.length})
-          </span>
+export const PmsBillingPage: React.FC = () => {
+  const { hasRole } = useAuth();
+  const [list, setList] = useState<any>(null);
+  const [listError, setListError] = useState('');
+  const [status, setStatus] = useState('IN_HOUSE');
+  const [typed, setTyped] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
-          <div className="max-h-[600px] overflow-y-auto space-y-2">
-            {loading ? (
-              <div className="p-8 text-center text-slate-400 text-xs">Loading folios...</div>
+  const [openId, setOpenId] = useState('');
+  const [bill, setBill] = useState<any>(null);
+  const [billError, setBillError] = useState('');
+  const [action, setAction] = useState<Action>(null);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [invoice, setInvoice] = useState<any>(null);
+
+  const loadList = useCallback(async () => {
+    setListError('');
+    try {
+      setList((await api.get('/pms/folios', { params: { status, search: search || undefined, page } })).data);
+    } catch (err) {
+      setListError(errorMessage(err, 'The bills could not be loaded.'));
+    }
+  }, [status, search, page]);
+
+  const loadBill = useCallback(async () => {
+    if (!openId) return;
+    setBillError('');
+    try {
+      setBill((await api.get(`/pms/folios/${openId}`)).data.folio);
+    } catch (err) {
+      setBillError(errorMessage(err, 'The bill could not be opened.'));
+    }
+  }, [openId]);
+
+  useEffect(() => {
+    loadList();
+  }, [loadList]);
+
+  useEffect(() => {
+    setBill(null);
+    loadBill();
+  }, [loadBill]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(typed.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  const openForm = (next: Action) => {
+    setForm({
+      category: 'MINIBAR',
+      quantity: '1',
+      paymentMethod: 'CASH',
+      amount: String(Math.max(0, bill.balance)),
+      discountAmount: String(bill.discountTotal || '')
+    });
+    setAction(next);
+  };
+  const field = (key: string) => ({
+    value: form[key] || '',
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setForm((current) => ({ ...current, [key]: event.target.value })),
+    className: inputClass
+  });
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const requests = {
+      charge: ['charges', { category: form.category, description: form.description, quantity: Number(form.quantity), unitPrice: Number(form.unitPrice) }],
+      payment: ['payments', { amount: Number(form.amount), paymentMethod: form.paymentMethod, notes: form.notes }],
+      discount: ['discount', { discountAmount: Number(form.discountAmount), reason: form.reason }]
+    } as const;
+    const [path, body] = requests[action!];
+    setBusy(true);
+    try {
+      const res = await api.post(`/pms/folios/${openId}/${path}`, body);
+      toast.success(res.data.message);
+      setAction(null);
+      await Promise.all([loadBill(), loadList()]);
+    } catch (err) {
+      toast.error(errorMessage(err, 'The bill could not be changed.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showInvoice = async () => {
+    setBusy(true);
+    try {
+      setInvoice((await api.get(`/pms/folios/${openId}/invoice`)).data);
+    } catch (err) {
+      toast.error(errorMessage(err, 'The invoice could not be opened.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finished = bill && (bill.status === 'CLOSED' || bill.reservation?.status === 'CHECKED_OUT');
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Billing" text="Charges, payments and invoices of every stay" />
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* On phones the list makes way for the open bill */}
+        <div className={`space-y-3 lg:col-span-5 xl:col-span-4 ${openId ? 'hidden lg:block' : ''}`}>
+          <FilterTabs
+            label="Bill status"
+            value={status}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(1);
+            }}
+            options={[
+              { value: 'IN_HOUSE', label: 'In house' },
+              { value: 'UNPAID', label: 'Unpaid' },
+              { value: 'SETTLED', label: 'Paid' },
+              { value: 'ALL', label: 'All' }
+            ]}
+          />
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              aria-label="Search bills"
+              placeholder="Guest, room or booking number"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              className={`${inputClass} pl-9`}
+            />
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+            {listError ? (
+              <ErrorState message={listError} onRetry={loadList} />
+            ) : !list ? (
+              <LoadingRows label="Loading bills" />
+            ) : list.folios.length === 0 ? (
+              <EmptyState icon={Receipt} title="No bills found" text="Try another filter or search." />
             ) : (
-              folios.map((fol) => {
-                const isSelected = selectedFolio?._id === fol._id;
-                const rData = fol.reservationData;
-
-                return (
-                  <div
-                    key={fol._id}
-                    onClick={() => setSelectedFolio(fol)}
-                    className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-gold bg-amber-50/20 shadow-xs ring-1 ring-gold/50'
-                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <span className="font-bold text-slate-900 text-xs block">
-                          {rData?.guest?.fullName || 'Guest'}
+              <>
+                <ul className="divide-y divide-slate-100 lg:max-h-[65vh] lg:overflow-y-auto">
+                  {list.folios.map((folio: any) => (
+                    <li key={folio._id}>
+                      <button
+                        type="button"
+                        aria-current={openId === folio._id}
+                        onClick={() => setOpenId(folio._id)}
+                        className={`block w-full px-4 py-3 text-left ${openId === folio._id ? 'bg-gold-50' : 'hover:bg-slate-50'}`}
+                      >
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-sm font-semibold text-slate-900">{guestName(folio.guest)}</span>
+                          <span className={`shrink-0 text-sm font-semibold tabular-nums ${folio.balance > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                            {folio.balance > 0 ? birr(folio.balance) : folio.status === 'CLOSED' ? 'Cancelled' : 'Paid'}
+                          </span>
                         </span>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          #{fol.folioNumber} • Room {rData?.assignedRoom?.roomNumber || '—'}
+                        <span className="block text-xs text-slate-500">
+                          {folio.room ? `Room ${folio.room.roomNumber}` : 'No room'}, #{folio.reservation?.bookingNumber},{' '}
+                          {readable(folio.reservation?.status)}
                         </span>
-                      </div>
-                      <StatusBadge status={fol.status} />
-                    </div>
-
-                    <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Total: {formatPrice(fol.grandTotal || 0)}</span>
-                      <span className={`font-bold ${fol.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                        Bal: {formatPrice(fol.balance || 0)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <Pager page={list.page} pages={list.pages} total={list.total} onPage={setPage} />
+              </>
             )}
           </div>
         </div>
 
-        {/* RIGHT 8 COLS: DETAILED FOLIO LEDGER */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
-          {selectedFolio ? (
-            <>
-              {/* Folio Header Info */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-4">
+        <div className={`rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-7 xl:col-span-8 ${openId ? '' : 'hidden lg:block'}`}>
+          {!openId ? (
+            <EmptyState icon={Receipt} title="Choose a bill" text="Its charges and payments appear here." />
+          ) : billError ? (
+            <ErrorState message={billError} onRetry={loadBill} />
+          ) : !bill ? (
+            <LoadingRows label="Loading the bill" />
+          ) : (
+            <div className="space-y-6 p-4 sm:p-6">
+              <button type="button" onClick={() => setOpenId('')} className="text-sm font-semibold text-gold-dark lg:hidden">
+                Back to all bills
+              </button>
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
-                    Folio Ledger
-                  </span>
-                  <h2 className="font-serif text-2xl font-bold text-slate-900 mt-0.5">
-                    #{selectedFolio.folioNumber}
-                  </h2>
-                  <span className="text-xs text-slate-600 font-medium block mt-0.5">
-                    Guest: <strong>{selectedFolio.reservationData?.guest?.fullName}</strong> ({selectedFolio.reservationData?.guest?.phone})
-                  </span>
+                  <h2 className="text-xl font-bold text-slate-900">{guestName(bill.guest)}</h2>
+                  <p className="text-sm text-slate-500">
+                    {bill.room && `Room ${bill.room.roomNumber}, `}
+                    {formatShortDay(bill.reservation?.checkInDate)} to {formatDay(bill.reservation?.checkOutDate)}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Bill {bill.folioNumber}, booking #{bill.reservation?.bookingNumber}
+                  </p>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => setAddChargeModalOpen(true)}
-                    className="inline-flex items-center space-x-1.5 bg-slate-900 hover:bg-slate-800 text-gold-light border border-gold/40 px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider shadow-xs transition-all"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-gold" />
-                    <span>Post Charge</span>
-                  </button>
-
-                  <button
-                    onClick={() => setRecordPaymentModalOpen(true)}
-                    className="inline-flex items-center space-x-1.5 bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider shadow-xs transition-all"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>Apply Payment</span>
-                  </button>
-
-                  <button
-                    onClick={() => handleOpenInvoice(selectedFolio._id)}
-                    className="inline-flex items-center space-x-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Invoice</span>
-                  </button>
+                <div className="flex flex-wrap gap-2">
+                  {!finished && (
+                    <Button small variant="secondary" icon={Plus} onClick={() => openForm('charge')}>
+                      Add charge
+                    </Button>
+                  )}
+                  {!finished && hasRole('HOTEL_MANAGER', 'ACCOUNTANT') && (
+                    <Button small variant="secondary" icon={Percent} onClick={() => openForm('discount')}>
+                      Discount
+                    </Button>
+                  )}
+                  <Button small variant="secondary" icon={Printer} busy={busy && !action} onClick={showInvoice}>
+                    Invoice
+                  </Button>
+                  {bill.status !== 'CLOSED' && bill.balance > 0 && (
+                    <Button small variant="success" icon={CreditCard} onClick={() => openForm('payment')}>
+                      Take payment
+                    </Button>
+                  )}
                 </div>
               </div>
 
-              {/* Line Items Table */}
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                  Itemized Charges & Services
-                </span>
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                      <tr>
-                        <th className="py-2.5 px-3">Date</th>
-                        <th className="py-2.5 px-3">Category</th>
-                        <th className="py-2.5 px-3">Description</th>
-                        <th className="py-2.5 px-3">Qty</th>
-                        <th className="py-2.5 px-3">Unit Price</th>
-                        <th className="py-2.5 px-3 text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {selectedFolio.items?.map((item: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-50/50">
-                          <td className="py-2.5 px-3 text-slate-500">
-                            {new Date(item.date).toLocaleDateString()}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[10px] font-semibold">
-                              {item.category.replace(/_/g, ' ')}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-800">
-                            {item.description}
-                          </td>
-                          <td className="py-2.5 px-3">{item.quantity}</td>
-                          <td className="py-2.5 px-3">{formatPrice(item.unitPrice)}</td>
-                          <td className="py-2.5 px-3 font-bold text-slate-900 text-right">
-                            {formatPrice(item.total)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <section>
+                <h3 className="mb-2 text-sm font-bold text-slate-900">Charges</h3>
+                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {bill.items.map((item: any, index: number) => (
+                    <li key={item._id || index} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+                      <span className="min-w-0">
+                        <span className="block font-medium text-slate-900">{item.description}</span>
+                        <span className="text-xs text-slate-500">
+                          {formatDateTime(item.date)}, {readable(item.category)}
+                          {item.quantity > 1 && `, ${item.quantity} x ${birr(item.unitPrice)}`}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums text-slate-900">{birr(item.subtotal)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
 
-              {/* Payments Applied Table */}
-              {selectedFolio.payments?.length > 0 && (
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                    Settlements & Payments Applied
-                  </span>
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                        <tr>
-                          <th className="py-2 px-3">Date</th>
-                          <th className="py-2 px-3">Transaction ID</th>
-                          <th className="py-2 px-3">Method</th>
-                          <th className="py-2 px-3">Status</th>
-                          <th className="py-2 px-3 text-right">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {selectedFolio.payments.map((pmt: any) => (
-                          <tr key={pmt._id}>
-                            <td className="py-2 px-3 text-slate-500">{new Date(pmt.createdAt || Date.now()).toLocaleDateString()}</td>
-                            <td className="py-2 px-3 font-mono font-semibold">{pmt.transactionId}</td>
-                            <td className="py-2 px-3 uppercase font-semibold">{pmt.paymentMethod}</td>
-                            <td className="py-2 px-3"><StatusBadge status={pmt.status} /></td>
-                            <td className="py-2 px-3 font-bold text-emerald-700 text-right">
-                              {formatPrice(pmt.amount)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+              {bill.payments?.length > 0 && (
+                <section>
+                  <h3 className="mb-2 text-sm font-bold text-slate-900">Payments</h3>
+                  <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {bill.payments.map((payment: any) => (
+                      <li key={payment._id} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
+                            {readable(payment.paymentMethod)}
+                            {payment.status !== 'PAID' && <StatusBadge status={payment.status} />}
+                          </span>
+                          <span className="break-all text-xs text-slate-500">
+                            {formatDateTime(payment.paidAt || payment.createdAt)}, {payment.transactionId}
+                            {payment.notes && `, ${payment.notes}`}
+                          </span>
+                        </span>
+                        <span className={`shrink-0 font-semibold tabular-nums ${payment.status === 'PAID' ? 'text-emerald-700' : 'text-slate-400'}`}>
+                          {birr(payment.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
 
-              {/* Summary Balances Card */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal:</span>
-                  <span>{formatPrice(selectedFolio.subtotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>VAT (15%):</span>
-                  <span>{formatPrice(selectedFolio.taxTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Service Charge (10%):</span>
-                  <span>{formatPrice(selectedFolio.serviceChargeTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-200">
-                  <span>Grand Total:</span>
-                  <span>{formatPrice(selectedFolio.grandTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-xs text-emerald-700 font-semibold">
-                  <span>Total Paid to Date:</span>
-                  <span>{formatPrice(selectedFolio.paidTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-base font-bold pt-2 border-t border-slate-200">
-                  <span>Outstanding Balance:</span>
-                  <span className={selectedFolio.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}>
-                    {formatPrice(selectedFolio.balance || 0)}
-                  </span>
-                </div>
+              <div className="rounded-xl bg-slate-50 p-4">
+                <Totals bill={bill} />
               </div>
-            </>
-          ) : (
-            <div className="p-16 text-center text-slate-400">Select a folio to inspect ledger.</div>
+            </div>
           )}
         </div>
       </div>
 
-      {/* POST CHARGE MODAL */}
       <Modal
-        isOpen={addChargeModalOpen}
-        onClose={() => setAddChargeModalOpen(false)}
-        title={`Post Charge to Folio #${selectedFolio?.folioNumber}`}
+        isOpen={!!action}
+        onClose={() => setAction(null)}
+        title={action === 'charge' ? 'Add charge' : action === 'payment' ? 'Take payment' : 'Discount'}
+        subtitle={bill ? guestName(bill.guest) : undefined}
       >
-        <form onSubmit={handleAddCharge} className="space-y-4 text-xs">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Charge Category
-            </label>
-            <select
-              value={chargeCategory}
-              onChange={(e) => setChargeCategory(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            >
-              <option value="MINIBAR">Minibar Consumables</option>
-              <option value="LAUNDRY">Laundry & Dry Cleaning</option>
-              <option value="SPA">Zoma Spa & Wellness</option>
-              <option value="TRANSPORT">Private Transport / Airport</option>
-              <option value="ROOM_SERVICE">Room Service</option>
-              <option value="OTHER">Custom Service / Sundry</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Description *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. 2x Mineral Water, 1x Toblerone"
-              value={chargeDesc}
-              onChange={(e) => setChargeDesc(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Quantity
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={chargeQty}
-                onChange={(e) => setChargeQty(Number(e.target.value))}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Unit Price (ETB) *
-              </label>
-              <input
-                type="number"
-                required
-                value={chargeUnitPrice}
-                onChange={(e) => setChargeUnitPrice(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-2">
-            <button
-              type="button"
-              onClick={() => setAddChargeModalOpen(false)}
-              className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="bg-slate-900 hover:bg-slate-800 text-gold-light border border-gold/40 px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider shadow-xs"
-            >
-              Post to Folio
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* RECORD PAYMENT MODAL */}
-      <Modal
-        isOpen={recordPaymentModalOpen}
-        onClose={() => setRecordPaymentModalOpen(false)}
-        title={`Record Settlement on Folio #${selectedFolio?.folioNumber}`}
-      >
-        <form onSubmit={handleRecordPayment} className="space-y-4 text-xs">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Payment Amount (ETB) *
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              value={paymentAmount}
-              onChange={(e) => setPaymentAmount(e.target.value)}
-              placeholder="e.g. 5000"
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-900"
-            />
-            <span className="text-[11px] text-slate-500 mt-1 block">
-              Current balance: ETB {selectedFolio?.balance || 0}
-            </span>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Payment Method
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            >
-              <option value="CASH">Cash (Front Desk)</option>
-              <option value="CREDIT_CARD">Credit / Debit Card</option>
-              <option value="TELEBIRR">Telebirr Mobile Payment</option>
-              <option value="CHAPA">Chapa</option>
-              <option value="BANK_TRANSFER">Bank Wire Transfer</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-              Notes / Reference
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. CBE Slip #99281"
-              value={paymentNotes}
-              onChange={(e) => setPaymentNotes(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-2">
-            <button
-              type="button"
-              onClick={() => setRecordPaymentModalOpen(false)}
-              className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider shadow-xs"
-            >
-              Save Payment
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* PRINTABLE GUEST INVOICE MODAL */}
-      <Modal
-        isOpen={invoiceModalOpen}
-        onClose={() => setInvoiceModalOpen(false)}
-        title="Official Guest Folio Tax Invoice"
-        maxWidth="3xl"
-      >
-        {invoiceData && (
-          <div className="space-y-6 text-xs text-slate-900">
-            {/* Action top */}
-            <div className="no-print flex justify-end">
-              <button
-                onClick={() => window.print()}
-                className="inline-flex items-center space-x-1.5 bg-slate-900 text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Print Official Invoice</span>
-              </button>
-            </div>
-
-            {/* Invoice Print Container */}
-            <div className="p-8 border border-slate-200 rounded-xl bg-white space-y-6">
-              <div className="flex justify-between items-start border-b border-slate-200 pb-6">
-                <div>
-                  <h2 className="font-serif text-2xl font-bold text-slate-900">
-                    {invoiceData.hotel?.hotelName || 'Grand View Hotel & Suites'}
-                  </h2>
-                  <p className="text-slate-500 text-xs mt-1">
-                    {invoiceData.hotel?.legalName} • Bole Corridor, Addis Ababa
-                  </p>
-                  <p className="text-slate-500 text-xs">TIN: 0048192841 • VAT Reg: ET-9920194</p>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">TAX INVOICE #</span>
-                  <span className="font-serif text-xl font-bold text-slate-900 block">{invoiceData.invoiceNumber}</span>
-                  <span className="text-slate-500 text-[11px] block mt-1">
-                    Date: {new Date(invoiceData.invoiceDate).toLocaleDateString()}
-                  </span>
-                </div>
-              </div>
-
-              {/* Guest & Stay Details */}
-              <div className="grid grid-cols-2 gap-4 pb-4 border-b border-slate-200">
-                <div>
-                  <span className="font-bold text-[10px] uppercase text-slate-400 block">Billed To:</span>
-                  <span className="font-bold text-slate-900 text-sm block">
-                    {invoiceData.guest?.fullName}
-                  </span>
-                  <span className="text-slate-600 block">{invoiceData.guest?.email}</span>
-                  <span className="text-slate-600 block">{invoiceData.guest?.phone}</span>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-[10px] uppercase text-slate-400 block">Room & Booking:</span>
-                  <span className="font-bold text-slate-900 text-sm block">
-                    Room {invoiceData.room?.roomNumber || '—'}
-                  </span>
-                  <span className="text-slate-600 block">Booking #{invoiceData.reservation?.bookingNumber}</span>
-                </div>
-              </div>
-
-              {/* Line Items */}
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 uppercase text-[10px] text-slate-400 font-bold">
-                  <tr>
-                    <th className="pb-2">Description</th>
-                    <th className="pb-2">Qty</th>
-                    <th className="pb-2">Rate</th>
-                    <th className="pb-2 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {invoiceData.items?.map((item: any, idx: number) => (
-                    <tr key={idx}>
-                      <td className="py-2 font-medium">{item.description}</td>
-                      <td className="py-2">{item.quantity}</td>
-                      <td className="py-2">{formatPrice(item.unitPrice)}</td>
-                      <td className="py-2 text-right font-bold">{formatPrice(item.total)}</td>
-                    </tr>
+        <form onSubmit={submit} className="space-y-4">
+          {action === 'charge' && (
+            <>
+              <Field label="Kind of charge">
+                <select {...field('category')}>
+                  {CHARGES.map((charge) => (
+                    <option key={charge.value} value={charge.value}>
+                      {charge.label}
+                    </option>
                   ))}
-                </tbody>
-              </table>
-
-              {/* Totals */}
-              <div className="border-t border-slate-200 pt-4 space-y-1 text-xs">
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal:</span>
-                  <span>{formatPrice(invoiceData.totals?.subtotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>VAT (15%):</span>
-                  <span>{formatPrice(invoiceData.totals?.taxTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Service Charge (10%):</span>
-                  <span>{formatPrice(invoiceData.totals?.serviceChargeTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between font-bold text-base pt-2 border-t border-slate-200">
-                  <span>Invoice Total:</span>
-                  <span>{formatPrice(invoiceData.totals?.grandTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between text-emerald-700 font-semibold">
-                  <span>Total Payments Applied:</span>
-                  <span>{formatPrice(invoiceData.totals?.paidTotal || 0)}</span>
-                </div>
-                <div className="flex justify-between font-bold text-base pt-1">
-                  <span>Balance Due:</span>
-                  <span className={invoiceData.totals?.balance > 0 ? 'text-rose-600' : 'text-emerald-700'}>
-                    {formatPrice(invoiceData.totals?.balance || 0)}
-                  </span>
-                </div>
+                </select>
+              </Field>
+              <Field label="Description" required>
+                <input required placeholder="2 bottles of water" {...field('description')} />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Quantity" required>
+                  <input type="number" min={1} required {...field('quantity')} />
+                </Field>
+                <Field label="Price of one (ETB)" required hint="VAT and service charge are added">
+                  <input type="number" min={0.01} step="0.01" required {...field('unitPrice')} />
+                </Field>
               </div>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+          {action === 'payment' && (
+            <>
+              <Field label="Amount (ETB)" required hint={`Left to pay: ${birr(bill?.balance)}`}>
+                <input type="number" min={0.01} step="0.01" max={bill?.balance} required {...field('amount')} />
+              </Field>
+              <Field label="Paid with">
+                <select {...field('paymentMethod')}>
+                  {DESK_PAYMENT_METHODS.map((method) => (
+                    <option key={method.value} value={method.value}>
+                      {method.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Note" hint="For example the bank slip number">
+                <input {...field('notes')} />
+              </Field>
+            </>
+          )}
+          {action === 'discount' && (
+            <>
+              <Field label="Discount on the total (ETB)" required hint="This replaces any earlier discount. Enter 0 to remove it.">
+                <input type="number" min={0} step="0.01" required {...field('discountAmount')} />
+              </Field>
+              <Field label="Reason" required>
+                <input required {...field('reason')} />
+              </Field>
+            </>
+          )}
+          <FormActions
+            onCancel={() => setAction(null)}
+            busy={busy}
+            submitLabel={action === 'charge' ? 'Add to bill' : action === 'payment' ? 'Save payment' : 'Save discount'}
+          />
+        </form>
       </Modal>
+
+      <Invoice invoice={invoice} onClose={() => setInvoice(null)} />
     </div>
   );
 };

@@ -1,37 +1,44 @@
 import { Request, Response } from 'express';
-import { 
-  HotelSettings, 
-  RoomType, 
-  Room, 
-  Guest, 
-  Reservation, 
-  Folio, 
-  Notification,
-  Payment 
-} from '../models/index.js';
+import { Guest, HotelSettings, Notification, Reservation, Room, RoomType } from '../models/index.js';
 import { AvailabilityService } from '../services/availabilityService.js';
-import { PaymentService } from '../services/paymentService.js';
 import { EmailService } from '../services/emailService.js';
-import { ChapaService } from '../services/chapaService.js';
+import { FolioService } from '../services/folioService.js';
+import { createReservation, readStayDates } from '../services/reservationService.js';
+import { startBookingPayment } from './chapaController.js';
+import { HttpError, sendError } from '../utils/http.js';
 
 export const getHotelInfo = async (req: Request, res: Response): Promise<void> => {
   try {
-    let settings = await HotelSettings.findOne();
-    if (!settings) {
-      settings = await HotelSettings.create({});
-    }
-    res.json({ settings });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    const settings = (await HotelSettings.findOne()) || (await HotelSettings.create({}));
+    // The Wi-Fi password is for checked-in guests only
+    const { wifiSsid, wifiPassword, ...publicSettings } = settings.toObject();
+    res.json({ settings: publicSettings });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const getRoomTypes = async (req: Request, res: Response): Promise<void> => {
   try {
-    const roomTypes = await RoomType.find({ isActive: true }).sort({ displayOrder: 1 });
-    res.json({ roomTypes });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    const [roomTypes, rooms] = await Promise.all([
+      RoomType.find({ isActive: true }).sort({ displayOrder: 1 }).lean(),
+      Room.find({ isActive: true }).select('floor roomNumber roomType').sort({ roomNumber: 1 }).lean()
+    ]);
+    // Where each room sits in the building, for the 3D model on the website. Says nothing about who is staying.
+    const roomsOnFloor = new Map<number, number>();
+    const places = rooms.map((room) => {
+      const spot = (roomsOnFloor.get(room.floor) || 0) + 1;
+      roomsOnFloor.set(room.floor, spot);
+      return { roomType: String(room.roomType), floor: room.floor, spot };
+    });
+    res.json({
+      roomTypes: roomTypes.map((type) => ({
+        ...type,
+        places: places.filter((place) => place.roomType === String(type._id)).map(({ floor, spot }) => ({ floor, spot }))
+      }))
+    });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -44,8 +51,8 @@ export const getRoomTypeDetails = async (req: Request, res: Response): Promise<v
       return;
     }
     res.json({ roomType });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -58,27 +65,14 @@ export const checkAvailability = async (req: Request, res: Response): Promise<vo
       return;
     }
 
-    const checkInDate = new Date(checkIn as string);
-    const checkOutDate = new Date(checkOut as string);
+    const { checkInDate, checkOutDate, nights } = readStayDates(checkIn, checkOut);
 
-    if (isNaN(checkInDate.getTime()) || isNaN(checkOutDate.getTime())) {
-      res.status(400).json({ error: 'Invalid dates provided.' });
-      return;
-    }
-
-    if (checkInDate >= checkOutDate) {
-      res.status(400).json({ error: 'Check-out date must be after check-in date.' });
-      return;
-    }
-
-    const guestCount = parseInt(guests as string, 10) || 1;
+    const guestCount = Math.max(1, parseInt(guests as string, 10) || 1);
     const availability = await AvailabilityService.getAvailabilityForDateRange(
       checkInDate,
       checkOutDate,
       guestCount
     );
-
-    const nights = Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)));
 
     res.json({
       checkInDate,
@@ -87,312 +81,167 @@ export const checkAvailability = async (req: Request, res: Response): Promise<vo
       guests: guestCount,
       availability
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const createBooking = async (req: Request, res: Response): Promise<void> => {
   try {
-    const {
-      roomTypeId,
-      checkInDate: checkInStr,
-      checkOutDate: checkOutStr,
-      adults = 1,
-      children = 0,
-      guest: guestInfo,
-      paymentMethod = 'PAY_AT_HOTEL',
-      specialRequests,
-      arrivalTime = '14:00'
-    } = req.body;
+    const { roomTypeId, guest: guestInfo = {}, paymentMethod = 'PAY_AT_HOTEL', specialRequests, arrivalTime, promoCode } = req.body;
+    const text = (value: unknown, max = 120) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+    const firstName = text(guestInfo.firstName);
+    const lastName = text(guestInfo.lastName);
+    const email = text(guestInfo.email).toLowerCase();
+    const phone = text(guestInfo.phone, 30);
 
-    if (!roomTypeId || !checkInStr || !checkOutStr || !guestInfo?.firstName || !guestInfo?.email || !guestInfo?.phone) {
-      res.status(400).json({ error: 'Missing required booking information.' });
-      return;
+    if (!roomTypeId || !firstName || !lastName || !email || !phone) {
+      throw new HttpError(400, 'Please fill in your name, email and phone number.');
+    }
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/.test(email)) throw new HttpError(400, 'Please enter a valid email address.');
+    if (phone.replace(/\D/g, '').length < 9) throw new HttpError(400, 'Please enter a valid phone number.');
+    // Only Chapa really takes money online. Anything else would mark a booking paid with no payment.
+    if (paymentMethod !== 'CHAPA' && paymentMethod !== 'PAY_AT_HOTEL') {
+      throw new HttpError(400, 'Please choose to pay online with Chapa or to pay at the hotel.');
     }
 
-    const checkInDate = new Date(checkInStr);
-    const checkOutDate = new Date(checkOutStr);
+    const { checkInDate, checkOutDate } = readStayDates(req.body.checkInDate, req.body.checkOutDate);
+    const roomType = await RoomType.findOne({ _id: String(roomTypeId), isActive: true });
+    if (!roomType) throw new HttpError(404, 'This room type does not exist.');
 
-    if (checkInDate >= checkOutDate) {
-      res.status(400).json({ error: 'Check-out date must be after check-in date.' });
-      return;
+    const adults = Math.max(1, Math.floor(Number(req.body.adults)) || 1);
+    const children = Math.max(0, Math.floor(Number(req.body.children)) || 0);
+    if (adults > roomType.maxAdults || adults + children > roomType.maxOccupancy) {
+      throw new HttpError(400, `${roomType.name} takes up to ${roomType.maxAdults} adults and ${roomType.maxOccupancy} people in total. Please choose a larger room or book two rooms.`);
     }
 
-    const roomType = await RoomType.findById(roomTypeId);
-    if (!roomType) {
-      res.status(404).json({ error: 'Selected room type does not exist.' });
-      return;
-    }
-
-    // Verify real-time availability right now to eliminate race conditions
-    const availableRoomId = await AvailabilityService.findAvailableRoomForType(
-      roomTypeId,
-      checkInDate,
-      checkOutDate
-    );
-
-    if (!availableRoomId) {
-      res.status(409).json({ 
-        error: 'Sorry, this room type is no longer available for the selected dates. Please choose another room type or modify dates.' 
-      });
-      return;
-    }
-
-    // Find or create Guest profile
-    let guest = await Guest.findOne({ email: guestInfo.email.toLowerCase().trim() });
-    if (!guest) {
-      guest = new Guest({
-        firstName: guestInfo.firstName.trim(),
-        lastName: guestInfo.lastName.trim(),
-        email: guestInfo.email.toLowerCase().trim(),
-        phone: guestInfo.phone.trim(),
-        nationality: guestInfo.nationality || 'Ethiopian',
-        address: guestInfo.address
-      });
+    let guest = await Guest.findOne({ email });
+    if (guest) {
+      guest.set({ firstName, lastName, phone });
     } else {
-      // Update phone or name if provided
-      guest.firstName = guestInfo.firstName.trim();
-      guest.lastName = guestInfo.lastName.trim();
-      guest.phone = guestInfo.phone.trim();
+      guest = new Guest({ firstName, lastName, email, phone, nationality: text(guestInfo.nationality) || 'Ethiopian' });
     }
-    guest.totalStays += 1;
     await guest.save();
 
-    // Calculate rates and taxes server-side
-    const nights = Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)));
-    const roomRatePerNight = roomType.basePrice;
-    const subtotal = roomRatePerNight * nights;
-
-    // Default 15% VAT, 10% Service Charge
-    const tax = Math.round(subtotal * 0.15 * 100) / 100;
-    const serviceCharge = Math.round(subtotal * 0.10 * 100) / 100;
-    const discount = 0;
-    const total = Math.round((subtotal + tax + serviceCharge) * 100) / 100;
-
-    // Generate unique booking number
-    const bookingNumber = `GVH-${Math.floor(10000 + Math.random() * 90000)}`;
-
     const isChapa = paymentMethod === 'CHAPA';
-    const isPayAtHotel = paymentMethod === 'PAY_AT_HOTEL';
-    const isPendingPayment = isChapa || isPayAtHotel;
-
-    const reservation = new Reservation({
-      bookingNumber,
+    const reservation = await createReservation({
       source: 'WEBSITE',
-      guest: guest._id,
-      roomType: roomType._id,
-      assignedRoom: availableRoomId, // Assign available room
+      guestId: guest._id as any,
+      roomType,
       checkInDate,
       checkOutDate,
-      nights,
-      adults: Math.max(1, adults),
-      children: Math.max(0, children),
-      status: isChapa ? 'PENDING' : 'CONFIRMED', // Chapa reservations await payment confirmation
-      paymentStatus: isPendingPayment ? 'PENDING' : 'PAID',
+      adults,
+      children,
+      status: isChapa ? 'PENDING' : 'CONFIRMED',
       paymentMethod,
-      pricing: {
-        roomRatePerNight,
-        subtotal,
-        tax,
-        serviceCharge,
-        discount,
-        total,
-        paidAmount: isPendingPayment ? 0 : total,
-        balance: isPendingPayment ? total : 0
-      },
-      specialRequests,
-      arrivalTime
+      specialRequests: text(specialRequests, 1000),
+      arrivalTime: text(arrivalTime, 10) || '14:00',
+      promoCode: text(promoCode, 40).toUpperCase() || undefined
     });
+    await FolioService.ensureFolio(reservation, reservation.assignedRoom);
 
-    await reservation.save();
-
-    // Immediately update Room status to RESERVED on Front Desk
-    await Room.findByIdAndUpdate(availableRoomId, {
-      status: 'RESERVED',
-      currentReservation: reservation._id
-    });
-
-    // Create Folio
-    const folioNumber = `FOL-${bookingNumber.replace('GVH-', '')}`;
-    const folio = new Folio({
-      folioNumber,
-      reservation: reservation._id,
-      guest: guest._id,
-      room: availableRoomId,
-      items: [
-        {
-          date: new Date(),
-          category: 'ROOM_CHARGE',
-          description: `${roomType.name} - ${nights} Night(s) Stay`,
-          quantity: nights,
-          unitPrice: roomRatePerNight,
-          subtotal,
-          tax,
-          serviceCharge,
-          total
-        }
-      ],
-      subtotal,
-      taxTotal: tax,
-      serviceChargeTotal: serviceCharge,
-      discountTotal: 0,
-      grandTotal: total,
-      paidTotal: isPendingPayment ? 0 : total,
-      balance: isPendingPayment ? total : 0,
-      status: isPendingPayment ? 'OPEN' : 'SETTLED'
-    });
-
-    await folio.save();
-
-    // If online payment was selected (e.g. Chapa, Telebirr, Card), create the verified Payment record
-    let checkoutUrl: string | undefined;
-    let txRef: string | undefined;
-
-    if (paymentMethod === 'CHAPA') {
-      const incomingOrigin = req.body.clientUrl || req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : undefined);
-      let clientUrl: string;
-      if (incomingOrigin && !incomingOrigin.includes('localhost')) {
-        clientUrl = incomingOrigin;
-      } else if (process.env.CLIENT_URL && !process.env.CLIENT_URL.includes('localhost')) {
-        clientUrl = process.env.CLIENT_URL;
-      } else if (process.env.NODE_ENV === 'production') {
-        clientUrl = 'https://grand-view-hotel.onrender.com';
-      } else {
-        clientUrl = incomingOrigin || process.env.CLIENT_URL || 'http://localhost:5173';
-      }
-
-      let serverUrl = process.env.SERVER_URL;
-      if (!serverUrl || serverUrl.includes('localhost')) {
-        if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
-          serverUrl = 'https://grand-view-hotel-backend.vercel.app';
-        } else {
-          serverUrl = serverUrl || `http://localhost:${process.env.PORT || 5000}`;
-        }
-      }
-
-      txRef = `tx-gvh-${bookingNumber.toLowerCase()}-${Date.now()}`;
-
-      const payment = await PaymentService.initializePayment({
-        folioId: folio._id.toString(),
-        reservationId: reservation._id.toString(),
-        guestId: guest._id.toString(),
-        amount: total,
-        paymentMethod: 'CHAPA',
-        notes: `Chapa online payment for booking #${bookingNumber}`
-      });
-
-      payment.transactionId = txRef;
-      await payment.save();
-
+    let session: { checkoutUrl?: string; txRef?: string } = {};
+    let paymentError: string | undefined;
+    if (isChapa) {
       try {
-        const chapaSession = await ChapaService.initializeTransaction({
-          amount: total,
-          currency: 'ETB',
-          email: guest.email || 'guest@grandviewhotel.com',
-          firstName: guest.firstName || guest.fullName.split(' ')[0] || 'Guest',
-          lastName: guest.lastName || guest.fullName.split(' ').slice(1).join(' ') || 'Customer',
-          phone: guest.phone,
-          txRef,
-          callbackUrl: `${serverUrl}/api/public/chapa/callback/${txRef}`,
-          returnUrl: `${clientUrl}/booking/confirmation/${bookingNumber}?chapa_tx_ref=${txRef}&status=success`,
-          title: 'Grand View',
-          description: `Room Stay ${bookingNumber}`,
-          metadata: {
-            reservationId: reservation._id.toString(),
-            folioId: folio._id.toString()
-          }
-        });
-
-        checkoutUrl = chapaSession.checkoutUrl;
-        reservation.paymentGatewayReference = txRef;
-        await reservation.save();
-      } catch (chapaErr: any) {
-        console.error('Chapa initialization error during booking:', chapaErr.message);
+        session = await startBookingPayment(req, await reservation.populate('guest'));
+      } catch (error: any) {
+        console.error('[Chapa] Payment page failed for a new booking:', error.message);
+        paymentError = 'Your room is held for one hour, but the payment page could not be opened. Please try the payment again.';
       }
-    } else if (paymentMethod !== 'PAY_AT_HOTEL') {
-      const payment = await PaymentService.initializePayment({
-        folioId: folio._id.toString(),
-        reservationId: reservation._id.toString(),
-        guestId: guest._id.toString(),
-        amount: total,
-        paymentMethod: paymentMethod as any,
-        notes: `Online booking payment via ${paymentMethod}`
-      });
-
-      await PaymentService.confirmPayment(payment._id.toString(), {
-        providerReference: `${paymentMethod.toUpperCase()}-REF-${Date.now()}`
-      });
+    } else {
+      await EmailService.sendBookingConfirmation(reservation, guest, roomType);
     }
 
-    // Emit PMS Notification for Receptionist & Hotel Manager
     await Notification.create({
-      title: 'New Online Booking Received',
-      message: `Booking #${bookingNumber} for ${guest.fullName} (${roomType.name}, ${nights} nights) - Payment: ${paymentMethod}`,
+      title: 'New online booking',
+      message: `Booking #${reservation.bookingNumber}: ${guest.fullName}, ${roomType.name}, ${reservation.nights} night${reservation.nights > 1 ? 's' : ''}. ${isChapa ? 'Waiting for online payment.' : 'Will pay at the hotel.'}${reservation.promoCode ? ` Offer asked for: ${reservation.promoCode}.` : ''}`,
       type: 'NEW_ONLINE_BOOKING',
-      referenceId: reservation._id.toString(),
+      referenceId: String(reservation._id),
       referenceModel: 'Reservation',
       targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
     });
 
-    // Send confirmation email only for non-Chapa methods.
-    // For Chapa payments, the confirmation email is sent after Chapa verification confirms payment success.
-    if (paymentMethod !== 'CHAPA') {
-      try {
-        await EmailService.sendBookingConfirmation(reservation, guest, roomType);
-      } catch (mailErr) {
-        console.warn('Failed to send booking confirmation email:', mailErr);
-      }
-    }
-
     res.status(201).json({
-      message: checkoutUrl ? 'Reservation created. Redirecting to Chapa payment...' : 'Reservation created successfully',
-      checkoutUrl,
-      txRef,
-      booking: {
-        bookingNumber: reservation.bookingNumber,
-        checkInDate: reservation.checkInDate,
-        checkOutDate: reservation.checkOutDate,
-        nights: reservation.nights,
-        adults: reservation.adults,
-        children: reservation.children,
-        roomType: {
-          name: roomType.name,
-          category: roomType.category,
-          bedType: roomType.bedType,
-          mealPlan: roomType.mealPlan
-        },
-        guest: {
-          fullName: guest.fullName,
-          email: guest.email,
-          phone: guest.phone
-        },
-        pricing: reservation.pricing,
-        paymentStatus: reservation.paymentStatus,
-        paymentMethod: reservation.paymentMethod,
-        status: reservation.status
-      }
+      message: 'Booking created.',
+      ...session,
+      paymentError,
+      booking: { bookingNumber: reservation.bookingNumber, status: reservation.status, pricing: reservation.pricing }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
+/** What a guest sees for a booking number. Contact details are masked because anyone could type a number. */
 export const getBookingByNumber = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { bookingNumber } = req.params;
-    const reservation = await Reservation.findOne({ bookingNumber: bookingNumber.toUpperCase().trim() })
+    const reservation = await Reservation.findOne({ bookingNumber: req.params.bookingNumber.toUpperCase().trim() })
       .populate('guest')
       .populate('roomType')
       .populate('assignedRoom');
+    if (!reservation) throw new HttpError(404, 'We could not find a booking with this number.');
 
-    if (!reservation) {
-      res.status(404).json({ error: 'Reservation not found.' });
-      return;
-    }
+    const guest = reservation.guest as any;
+    const roomType = reservation.roomType as any;
+    const [mailName = '', mailHost = ''] = String(guest?.email || '').split('@');
+    const { bookingNumber, checkInDate, checkOutDate, nights, adults, children, status, paymentStatus, paymentMethod } = reservation;
 
-    res.json({ reservation });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.json({
+      reservation: {
+        bookingNumber,
+        checkInDate,
+        checkOutDate,
+        nights,
+        adults,
+        children,
+        status,
+        paymentStatus,
+        paymentMethod,
+        pricing: reservation.pricing,
+        arrivalTime: reservation.arrivalTime,
+        specialRequests: reservation.specialRequests,
+        promoCode: reservation.promoCode,
+        paymentGatewayReference: reservation.paymentGatewayReference,
+        createdAt: reservation.createdAt,
+        guest: {
+          fullName: guest?.fullName,
+          email: mailName ? `${mailName.slice(0, 2)}***@${mailHost}` : undefined,
+          phone: guest?.phone ? `*** ${String(guest.phone).slice(-3)}` : undefined
+        },
+        roomType: roomType && {
+          name: roomType.name,
+          category: roomType.category,
+          bedType: roomType.bedType,
+          mealPlan: roomType.mealPlan,
+          images: roomType.images,
+          cancellationPolicy: roomType.cancellationPolicy
+        }
+      }
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+/** A message from the website's contact form goes to reception's alerts. */
+export const sendContactMessage = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+    const name = text(req.body.name, 100);
+    const email = text(req.body.email, 150);
+    const phone = text(req.body.phone, 30);
+    const message = text(req.body.message, 2000);
+    if (!name || !email || !message) throw new HttpError(400, 'Please fill in your name, email and message.');
+
+    await Notification.create({
+      title: `Message from ${name}: ${text(req.body.subject, 80) || 'General Inquiry'}`,
+      message: `${message}\n\nReply to: ${email}${phone ? ` or ${phone}` : ''}`,
+      type: 'GUEST_MESSAGE',
+      targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
+    });
+    res.status(201).json({ message: 'Your message was sent to reception.' });
+  } catch (error) {
+    sendError(res, error);
   }
 };

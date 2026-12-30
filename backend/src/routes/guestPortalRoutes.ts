@@ -15,10 +15,12 @@ import {
   reopenDay
 } from '../controllers/guestPortalController.js';
 
+import { passcodeLimit } from '../middleware/rateLimit.js';
+
 const router = Router();
 
 // Public routes for in-room portal
-router.post('/login', loginRoomPortal);
+router.post('/login', passcodeLimit, loginRoomPortal);
 router.get('/menu', getInRoomMenu);
 router.get('/room-status/:roomNumber', getRoomPublicStatus);
 

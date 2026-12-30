@@ -1,115 +1,94 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { Shield, Lock, Mail, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
+import { Button, Field, inputClass } from '../../components/common/Form';
 import { useAuth } from '../../context/AuthContext';
+import { errorMessage } from '../../lib/errors';
 
 export const PmsLoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  const [email, setEmail] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
     try {
-      await login(email, password);
-      navigate('/pms/dashboard');
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Invalid credentials or inactive staff account.');
-    } finally {
-      setLoading(false);
+      await login(email.trim(), password);
+      navigate('/pms/dashboard', { replace: true });
+    } catch (err) {
+      setError(errorMessage(err, 'You could not be signed in. Please try again.'));
+      setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-gold/20 border border-gold flex items-center justify-center text-gold font-serif font-bold text-2xl shadow-lg mb-4">
-          G
-        </div>
-        <h1 className="font-serif text-3xl font-bold text-white tracking-wide">
-          GRAND VIEW
-        </h1>
-        <p className="text-xs uppercase tracking-[0.25em] text-gold font-semibold mt-1">
-          Property Management System
-        </p>
+    <main className="flex min-h-screen flex-col items-center justify-center bg-slate-900 px-4 py-12">
+      <div className="mb-8 text-center">
+        <p className="font-serif text-3xl font-bold text-white">Grand View Hotel</p>
+        <p className="mt-1 text-sm text-gold-300">Staff system</p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 border border-slate-700">
-          <div className="mb-6">
-            <h2 className="text-lg font-bold text-slate-900">Staff Authentication</h2>
-            <p className="text-xs text-slate-500 mt-1">
-              Authorized hotel personnel and operations terminal.
-            </p>
+      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+        <h1 className="text-xl font-bold text-slate-900">Sign in</h1>
+
+        {error && (
+          <p role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+            {error}
+          </p>
+        )}
+
+        <form onSubmit={submit} className="mt-5 space-y-4">
+          <Field label="Email">
+            <input
+              type="email"
+              required
+              autoFocus
+              autoComplete="username"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className={inputClass}
+            />
+          </Field>
+          <div>
+            <label htmlFor="password" className="mb-1 block text-xs font-semibold text-slate-700">
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className={`${inputClass} pr-11`}
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-slate-700"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
-
-          {error && (
-            <div className="mb-5 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center space-x-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Staff Email
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold/50"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold/50"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-slate-900 hover:bg-slate-800 text-gold-light border border-gold/40 py-2.5 px-4 rounded-lg font-bold text-xs uppercase tracking-wider flex items-center justify-center space-x-2 transition-all shadow-md hover:shadow-lg disabled:opacity-50 mt-2"
-            >
-              <span>{loading ? 'Authenticating...' : 'Sign In to PMS Terminal'}</span>
-              <ArrowRight className="w-4 h-4 text-gold" />
-            </button>
-          </form>
-
-          <div className="mt-8 pt-6 border-t border-slate-200 text-center">
-            <Link
-              to="/"
-              className="text-xs text-slate-500 hover:text-slate-800 font-medium inline-flex items-center space-x-1"
-            >
-              <span>← Return to Public Website</span>
-            </Link>
-          </div>
-        </div>
+          <Button type="submit" busy={busy} className="w-full">
+            Sign in
+          </Button>
+        </form>
+        <p className="mt-5 text-center text-xs text-slate-500">Forgot your password? Ask a hotel manager.</p>
       </div>
-    </div>
+
+      <Link to="/" className="mt-6 text-sm text-slate-300 hover:text-white">
+        Back to the hotel website
+      </Link>
+    </main>
   );
 };

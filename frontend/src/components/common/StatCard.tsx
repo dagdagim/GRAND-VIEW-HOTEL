@@ -22,32 +22,32 @@ export const StatCard: React.FC<StatCardProps> = ({
   className = '',
   onClick
 }) => {
-  return (
-    <div
-      onClick={onClick}
-      className={`bg-white border border-slate-200 rounded-xl p-5 shadow-xs transition-all hover:shadow-sm ${
-        onClick ? 'cursor-pointer hover:border-slate-300' : ''
-      } ${className}`}
-    >
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">{title}</span>
-        <div className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-slate-600">
-          <Icon className="w-5 h-5" />
-        </div>
+  const body = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-500 leading-snug">{title}</span>
+        <span className="shrink-0 p-1.5 rounded-lg bg-slate-50 border border-slate-100 text-slate-500">
+          <Icon className="w-4 h-4" />
+        </span>
       </div>
-      <div className="mt-2 flex items-baseline justify-between">
-        <span className="text-2xl font-bold text-slate-900 tracking-tight">{value}</span>
+      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums">{value}</span>
         {trend && (
-          <span
-            className={`text-xs font-medium ${
-              trend.isPositive ? 'text-emerald-600' : 'text-rose-600'
-            }`}
-          >
+          <span className={`text-xs font-medium ${trend.isPositive ? 'text-emerald-700' : 'text-rose-700'}`}>
             {trend.isPositive ? '↑' : '↓'} {trend.value}
           </span>
         )}
       </div>
-      {subtext && <p className="text-xs text-slate-500 mt-1.5">{subtext}</p>}
-    </div>
+      {subtext && <p className="text-xs text-slate-500 mt-1">{subtext}</p>}
+    </>
+  );
+  const box = `block w-full text-left bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs ${className}`;
+
+  return onClick ? (
+    <button type="button" onClick={onClick} className={`${box} transition-colors hover:border-slate-400`}>
+      {body}
+    </button>
+  ) : (
+    <div className={box}>{body}</div>
   );
 };

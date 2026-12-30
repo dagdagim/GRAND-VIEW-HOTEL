@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, Bed, Maximize, ArrowRight, Check, Sparkles } from 'lucide-react';
+import { Users, Bed, Maximize, ArrowRight, Check } from 'lucide-react';
+import { FilterTabs } from '../../components/common/Form';
+import { ErrorState, LoadingCards } from '../../components/common/PageStates';
+import { errorMessage } from '../../lib/errors';
 import { useCurrency } from '../../context/CurrencyContext';
 import api from '../../api/client';
 
@@ -10,21 +13,25 @@ export const RoomsPage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [loading, setLoading] = useState<boolean>(true);
 
+  const [error, setError] = useState('');
+
+  const loadRooms = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/public/rooms');
+      setRoomTypes(res.data.roomTypes || []);
+    } catch (err) {
+      setError(errorMessage(err, 'We could not load the rooms.'));
+    } finally {
+      setLoading(false);
+    }
+  };
   useEffect(() => {
-    const fetchRooms = async () => {
-      try {
-        const res = await api.get('/public/rooms');
-        setRoomTypes(res.data.roomTypes || []);
-      } catch (e) {
-        console.error('Error fetching room types', e);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchRooms();
+    loadRooms();
   }, []);
 
-  const categories = ['ALL', 'Single', 'Double', 'Twin', 'Deluxe', 'Suite', 'Presidential'];
+  const categories: string[] = [...new Set(roomTypes.map((room) => room.category))];
 
   const filteredRooms = selectedCategory === 'ALL'
     ? roomTypes
@@ -35,37 +42,30 @@ export const RoomsPage: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-8">
         {/* Header banner */}
         <div className="text-center max-w-3xl mx-auto mb-12">
-          <span className="text-xs font-bold text-gold uppercase tracking-[0.25em] block mb-2">
-            Sanctuary & Comfort
-          </span>
           <h1 className="font-serif text-4xl sm:text-5xl font-bold text-stone-900 mb-4">
-            Rooms & Luxury Suites
+            Rooms and suites
           </h1>
           <p className="text-sm text-stone-600 leading-relaxed">
-            Every residence at Grand View Hotel & Suites is thoughtfully designed with handcrafted Ethiopian hardwoods, soundproof floor-to-ceiling windows, and luxury Italian marble en-suites.
+            Compare beds, size and price, then check which rooms are free on your dates.
           </p>
 
-          {/* Category Filter Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2 mt-8">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-4 py-2 rounded-full text-xs font-semibold tracking-wider uppercase transition-all ${
-                  selectedCategory === cat
-                    ? 'bg-stone-900 text-gold-light shadow-sm border border-gold/40'
-                    : 'bg-white text-stone-600 hover:bg-stone-100 border border-stone-200'
-                }`}
-              >
-                {cat === 'ALL' ? 'All Rooms' : cat}
-              </button>
-            ))}
-          </div>
+          {categories.length > 1 && (
+            <div className="mx-auto mt-8 w-fit max-w-full">
+              <FilterTabs
+                label="Room category"
+                value={selectedCategory}
+                onChange={setSelectedCategory}
+                options={[{ value: 'ALL', label: 'All rooms' }, ...categories.map((name) => ({ value: name, label: name }))]}
+              />
+            </div>
+          )}
         </div>
 
         {/* Room Grid */}
         {loading ? (
-          <div className="text-center py-20 text-stone-400">Loading residences...</div>
+          <LoadingCards cards={3} label="Loading rooms" className="space-y-6" />
+        ) : error ? (
+          <ErrorState message={error} onRetry={loadRooms} />
         ) : (
           <div className="space-y-10">
             {filteredRooms.map((room) => (
@@ -80,7 +80,7 @@ export const RoomsPage: React.FC = () => {
                     alt={room.name}
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute top-4 left-4 bg-stone-900/80 backdrop-blur-xs text-white text-xs font-semibold px-3 py-1 rounded-md border border-stone-700 uppercase tracking-wider">
+                  <div className="absolute top-4 left-4 bg-stone-900/80 backdrop-blur-xs text-white text-xs font-semibold px-3 py-1 rounded-md border border-stone-700">
                     {room.category}
                   </div>
                 </div>
@@ -91,7 +91,7 @@ export const RoomsPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500 mb-3">
                       <span className="flex items-center space-x-1.5">
                         <Users className="w-4 h-4 text-stone-400" />
-                        <span>Max {room.maxOccupancy} Guests</span>
+                        <span>Up to {room.maxOccupancy} {room.maxOccupancy === 1 ? 'guest' : 'guests'}</span>
                       </span>
                       <span className="flex items-center space-x-1.5">
                         <Bed className="w-4 h-4 text-stone-400" />
@@ -99,21 +99,21 @@ export const RoomsPage: React.FC = () => {
                       </span>
                       <span className="flex items-center space-x-1.5">
                         <Maximize className="w-4 h-4 text-stone-400" />
-                        <span>{room.sizeSquareMeters} m² / {Math.round(room.sizeSquareMeters * 10.764)} sq ft</span>
+                        <span>{room.sizeSquareMeters} m²</span>
                       </span>
                     </div>
 
                     <h2 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 mb-2">
                       {room.name}
                     </h2>
-                    <p className="text-xs sm:text-sm text-stone-600 leading-relaxed mb-6 font-light">
+                    <p className="text-sm text-stone-600 leading-relaxed mb-6">
                       {room.description}
                     </p>
 
                     {/* Amenities List */}
                     <div className="mb-6">
-                      <span className="block text-[11px] font-bold uppercase tracking-wider text-stone-400 mb-2">
-                        Included Amenities & Privileges
+                      <span className="block text-xs font-bold text-stone-400 mb-2">
+                        In this room
                       </span>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {room.amenities?.map((amenity: string) => (
@@ -129,16 +129,16 @@ export const RoomsPage: React.FC = () => {
                   {/* Pricing Bar and Book Action */}
                   <div className="pt-6 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <span className="block text-[10px] uppercase tracking-wider text-stone-400 font-semibold">
-                        Daily Room Rate ({room.mealPlan})
+                      <span className="block text-xs text-stone-400 font-semibold">
+                        {room.mealPlan}
                       </span>
                       <div className="flex items-baseline space-x-1">
                         <span className="font-serif text-2xl sm:text-3xl font-bold text-stone-900">
                           {formatPrice(room.basePrice)}
                         </span>
-                        <span className="text-xs text-stone-500 font-medium">/ night + taxes</span>
+                        <span className="text-xs text-stone-500 font-medium">a night, before tax and service</span>
                       </div>
-                      <span className="text-[11px] text-emerald-600 font-medium block mt-0.5">
+                      <span className="text-xs text-emerald-600 font-medium block mt-0.5">
                         {room.cancellationPolicy}
                       </span>
                     </div>
@@ -146,9 +146,9 @@ export const RoomsPage: React.FC = () => {
                     <div className="flex items-center space-x-3">
                       <Link
                         to={`/booking?roomType=${room._id}`}
-                        className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 bg-stone-900 hover:bg-stone-800 text-gold-light border border-gold/40 px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all shadow-md hover:shadow-lg"
+                        className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 bg-stone-900 hover:bg-stone-800 text-white px-6 py-3 rounded-xl text-sm font-semibold transition-all shadow-md hover:shadow-lg"
                       >
-                        <span>Reserve Suite</span>
+                        <span>Check dates</span>
                         <ArrowRight className="w-4 h-4 text-gold" />
                       </Link>
                     </div>

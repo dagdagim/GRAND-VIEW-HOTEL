@@ -1,7 +1,9 @@
 import axios from 'axios';
-import { Payment, Reservation, Folio, Notification, AuditLog, RoomType } from '../models/index.js';
-import { FolioService } from './folioService.js';
+import { AuditLog, Notification, Payment, Reservation, Stay } from '../models/index.js';
+import { AvailabilityService } from './availabilityService.js';
 import { EmailService } from './emailService.js';
+import { FolioService } from './folioService.js';
+import { finishStay } from './stayService.js';
 
 export interface InitializeChapaParams {
   amount: number;
@@ -21,10 +23,6 @@ export interface InitializeChapaParams {
 export class ChapaService {
   private static getSecretKey(): string {
     return process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-EzF8SkHTiEva3p8xXcwKREFNpIHCq5hu';
-  }
-
-  private static getPublicKey(): string {
-    return process.env.CHAPA_PUBLIC_KEY || 'CHAPUBK_TEST-F8wVF0CiDxcc6xAut5vm1oFKM4VCVCG9';
   }
 
   private static getInitializeUrl(): string {
@@ -118,7 +116,7 @@ export class ChapaService {
     raw: any;
   }> {
     const secretKey = this.getSecretKey();
-    const verifyUrl = `${this.getVerifyUrl()}${txRef}`;
+    const verifyUrl = `${this.getVerifyUrl()}${encodeURIComponent(txRef)}`;
 
     try {
       const response = await axios.get(verifyUrl, {
@@ -145,7 +143,8 @@ export class ChapaService {
   }
 
   /**
-   * Verifies Chapa transaction and automatically updates Payment, Folio, and Reservation states in PMS
+   * Ask Chapa whether a payment went through and, the first time it did, record it. Safe to call
+   * many times: the return page, the callback and the webhook can all arrive for one payment.
    */
   public static async verifyAndConfirmPayment(txRef: string): Promise<{
     verified: boolean;
@@ -153,189 +152,103 @@ export class ChapaService {
     payment?: any;
     message: string;
   }> {
-    const verification = await this.verifyTransaction(txRef);
+    const payment = await Payment.findOne({ transactionId: txRef, paymentMethod: 'CHAPA' });
+    if (!payment) return { verified: false, message: 'We could not find this payment.' };
 
-    if (!verification.success) {
-      return {
-        verified: false,
-        message: 'Transaction verification returned non-success status from Chapa.'
-      };
-    }
-
-    const chapaData = verification.data;
-
-    // Find Payment by transactionId, providerReference or metadata.tx_ref
-    let payment = await Payment.findOne({
-      $or: [
-        { transactionId: txRef },
-        { providerReference: txRef },
-        { 'metadata.tx_ref': txRef }
-      ]
-    });
-
-    // Extract booking number using regex to handle multiple prefixes (e.g. tx-gvh-gvh-93132-...)
-    const bookingMatch = txRef.match(/gvh-\d+/i);
-    const extractedBookingNumber = bookingMatch ? bookingMatch[0].toUpperCase() : null;
-
-    // Find Reservation by payment, metadata, reference, or booking number
-    let reservation: any = null;
-    if (payment?.reservation) {
-      reservation = await Reservation.findById(payment.reservation).populate('roomType guest assignedRoom');
-    } else if (chapaData?.meta?.reservationId) {
-      reservation = await Reservation.findById(chapaData.meta.reservationId).populate('roomType guest assignedRoom');
-    }
-
-    if (!reservation) {
-      reservation = await Reservation.findOne({
-        $or: [
-          { paymentGatewayReference: txRef },
-          ...(extractedBookingNumber ? [{ bookingNumber: extractedBookingNumber }] : [])
-        ]
-      }).populate('roomType guest assignedRoom');
-    }
-
-    // If reservation found and payment not yet linked
-    if (reservation && !payment) {
-      payment = await Payment.findOne({ reservation: reservation._id });
-    }
-
-    // Update Payment
-    if (payment) {
-      payment.status = 'PAID';
-      payment.paymentMethod = 'CHAPA';
-      payment.providerReference = chapaData?.reference || chapaData?.tx_ref || txRef;
-      payment.paidAt = new Date();
-      payment.metadata = {
-        ...(payment.metadata || {}),
-        chapa: chapaData
-      };
-      await payment.save();
-
-      // Recalculate Folio
-      if (payment.folio) {
-        await FolioService.recalculateFolio(payment.folio);
+    if (payment.status !== 'PAID') {
+      const { success, data } = await this.verifyTransaction(txRef);
+      if (!success || String(data?.status).toLowerCase() !== 'success') {
+        return { verified: false, message: 'Chapa has not confirmed this payment yet.' };
       }
-    }
 
-    // Update Reservation
-    if (reservation) {
-      reservation.paymentStatus = 'PAID';
-      reservation.paymentMethod = 'CHAPA';
-      reservation.paymentGatewayReference = chapaData?.reference || txRef;
-      if (reservation.pricing) {
-        reservation.pricing.paidAmount = reservation.pricing.total;
-        reservation.pricing.balance = 0;
+      // The amount and currency must be what we asked for, not what the payer chose.
+      const currency = String(data.currency || 'ETB').toUpperCase();
+      if (Number(data.amount) + 0.01 < payment.amount || currency !== payment.currency) {
+        console.error(`[Chapa] ${txRef}: expected ${payment.currency} ${payment.amount}, got ${currency} ${data.amount}`);
+        return { verified: false, message: 'The amount paid does not match the amount due. Please contact the hotel.' };
       }
-      
-      const isCheckoutPayment = payment?.metadata?.isCheckout || chapaData?.meta?.isCheckout;
-      if (isCheckoutPayment) {
-        reservation.status = 'CHECKED_OUT';
-      } else {
-        reservation.status = 'CONFIRMED';
-      }
-      await reservation.save();
 
-      // Only send initial booking confirmation email if not a checkout payment
-      if (!isCheckoutPayment) {
-        const targetGuest = reservation.guest?.email ? reservation.guest : (
-          chapaData?.email ? {
-            email: chapaData.email,
-            fullName: `${chapaData.first_name || ''} ${chapaData.last_name || ''}`.trim() || reservation.guest?.fullName || 'Guest'
-          } : reservation.guest
-        );
-
-        setImmediate(async () => {
-          try {
-            let targetRoomType = reservation.roomType;
-            if (!targetRoomType?.name) {
-              targetRoomType = await RoomType.findById(reservation.roomType);
-            }
-            await EmailService.sendBookingConfirmation(reservation, targetGuest, targetRoomType);
-          } catch (mailErr) {
-            console.error('[EMAIL ERROR] Failed to send Chapa booking confirmation email:', mailErr);
+      const recorded = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: { $ne: 'PAID' } },
+        {
+          $set: {
+            status: 'PAID',
+            paidAt: new Date(),
+            providerReference: data.reference || txRef,
+            metadata: { ...(payment.metadata || {}), chapa: data }
           }
-        });
-      }
-
-      // Generate PMS Notification
-      await Notification.create({
-        title: isCheckoutPayment ? 'Chapa Check-Out Settlement Verified' : 'Chapa Payment Verified',
-        message: isCheckoutPayment 
-          ? `Check-out settlement of ETB ${chapaData?.amount || payment?.amount} confirmed via Chapa for Room ${chapaData?.meta?.roomNumber || ''}.`
-          : `Payment of ETB ${chapaData?.amount || payment?.amount || reservation.pricing?.total} confirmed via Chapa for Booking #${reservation.bookingNumber}`,
-        type: isCheckoutPayment ? 'PAYMENT_RECEIVED' : 'NEW_ONLINE_BOOKING',
-        referenceId: reservation._id.toString(),
-        referenceModel: 'Reservation',
-        targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
-      });
-
-      // Audit Log
-      await AuditLog.create({
-        userName: 'Chapa Gateway',
-        action: 'PAYMENT_RECEIVED',
-        resource: 'Payment',
-        resourceId: payment?._id?.toString() || reservation._id.toString(),
-        details: `Chapa payment verified successfully for ref ${txRef}. Amount: ETB ${chapaData?.amount || payment?.amount}`,
-        ipAddress: 'CHAPA_GATEWAY'
-      });
-    }
-
-    // Auto-finalize Stay Check-out if this was a check-out settlement
-    const isCheckout = payment?.metadata?.isCheckout || chapaData?.meta?.isCheckout;
-    const checkoutStayId = payment?.metadata?.stayId || chapaData?.meta?.stayId;
-    if (isCheckout && checkoutStayId) {
-      try {
-        const { Stay, Room, HousekeepingTask, RestaurantOrder } = await import('../models/index.js');
-        const stay = await Stay.findById(checkoutStayId).populate('guest room reservation');
-        if (stay && stay.status !== 'CHECKED_OUT') {
-          if (stay.folio) {
-            const updatedFolio = await FolioService.recalculateFolio(stay.folio);
-            if (updatedFolio && updatedFolio.balance <= 0) {
-              updatedFolio.status = 'SETTLED';
-              await updatedFolio.save();
-            }
-          }
-
-          await RestaurantOrder.updateMany(
-            { stay: stay._id, status: { $ne: 'CANCELLED' } },
-            { status: 'PAID', paidAt: new Date() }
-          );
-
-          stay.status = 'CHECKED_OUT';
-          stay.actualCheckOutTime = new Date();
-          stay.guestAccessCodeExpiresAt = new Date();
-          stay.guestAccessCode = undefined;
-          await stay.save();
-
-          const room = await Room.findById(stay.room);
-          if (room) {
-            room.status = 'DIRTY';
-            room.cleanStatus = 'DIRTY';
-            room.currentStay = undefined;
-            room.currentReservation = undefined;
-            await room.save();
-
-            const taskNumber = `HK-${Date.now().toString().slice(-5)}`;
-            await HousekeepingTask.create({
-              taskNumber,
-              room: room._id,
-              taskType: 'DEPARTURE_CLEAN',
-              priority: 'HIGH',
-              stage: 'DIRTY',
-              notes: `Departure clean after check-out of ${(stay.guest as any)?.fullName || 'Guest'} (Settled via Chapa)`
-            });
-          }
-        }
-      } catch (coErr) {
-        console.error('Error auto-finalizing checkout in Chapa verification:', coErr);
-      }
+        },
+        { new: true }
+      );
+      // Null means another request recorded it a moment ago and is sending the messages
+      if (recorded) await this.afterFirstConfirmation(recorded);
     }
 
     return {
       verified: true,
-      reservation,
-      payment,
-      message: 'Payment verified and credited successfully.'
+      payment: await Payment.findById(payment._id),
+      reservation: await Reservation.findById(payment.reservation).populate('roomType guest assignedRoom'),
+      message: 'Payment confirmed.'
     };
+  }
+
+  private static async afterFirstConfirmation(payment: any): Promise<void> {
+    await FolioService.recalculateFolio(payment.folio);
+    const reservation: any = await Reservation.findById(payment.reservation).populate('roomType guest assignedRoom');
+    const isCheckout = !!payment.metadata?.isCheckout;
+    let note = '';
+
+    if (reservation && !isCheckout) {
+      reservation.paymentMethod = 'CHAPA';
+      if (reservation.status === 'PENDING') {
+        reservation.status = 'CONFIRMED';
+        // A late payment can arrive after the hold ended and the room was given to someone else
+        const { checkInDate, checkOutDate, assignedRoom } = reservation;
+        const stillFree =
+          assignedRoom &&
+          (await AvailabilityService.isRoomAvailable(
+            String(assignedRoom._id),
+            checkInDate,
+            checkOutDate,
+            String(reservation._id)
+          ));
+        if (!stillFree) {
+          reservation.assignedRoom =
+            (await AvailabilityService.findAvailableRoomForType(
+              String(reservation.roomType._id),
+              checkInDate,
+              checkOutDate
+            )) || undefined;
+          if (!reservation.assignedRoom) note = ' No room of this type is free: please assign a room by hand.';
+        }
+      } else if (reservation.status === 'CANCELLED') {
+        note = ' This booking was already cancelled: the payment must be refunded.';
+      }
+      await reservation.save();
+    }
+
+    await Notification.create({
+      title: isCheckout ? 'Check-out payment received' : 'Online payment received',
+      message: `ETB ${payment.amount.toLocaleString('en-US')} was paid with Chapa for booking #${reservation?.bookingNumber}.${note}`,
+      type: 'PAYMENT_RECEIVED',
+      referenceId: String(payment.reservation),
+      referenceModel: 'Reservation',
+      targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST', 'ACCOUNTANT']
+    });
+    await AuditLog.create({
+      userName: 'Chapa',
+      action: 'PAYMENT_RECEIVED',
+      resource: 'Payment',
+      resourceId: String(payment._id),
+      details: `Chapa confirmed ETB ${payment.amount} (ref ${payment.transactionId})`
+    });
+
+    if (isCheckout) {
+      const stay = await Stay.findById(payment.metadata.stayId);
+      const folio = await FolioService.recalculateFolio(payment.folio);
+      if (stay && folio.balance <= 0) await finishStay(stay);
+    } else if (reservation?.status === 'CONFIRMED') {
+      await EmailService.sendBookingConfirmation(reservation, reservation.guest, reservation.roomType);
+    }
   }
 }

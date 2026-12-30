@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { User, IUser, UserRole, AuditLog } from '../models/index.js';
+import { jwtSecret } from '../config/secrets.js';
 
 export interface AuthenticatedRequest extends Request {
   user?: IUser;
 }
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_hotel_pms_key_2026_jwt_token_secure';
 
 export const authenticate = async (
   req: AuthenticatedRequest,
@@ -21,7 +21,7 @@ export const authenticate = async (
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; email: string; role: UserRole };
+    const decoded = jwt.verify(token, jwtSecret()) as { id: string; email: string; role: UserRole };
 
     const user = await User.findById(decoded.id).select('-password');
     if (!user || !user.isActive) {
@@ -47,10 +47,10 @@ export const authorize = (...allowedRoles: UserRole[]) => {
       return next(); // Super admin has full clearance
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
-      res.status(403).json({ 
-        error: `Forbidden: Access requires one of [${allowedRoles.join(', ')}]. Current role: ${req.user.role}` 
-      });
+    // HOUSEKEEPER is the older name of the HOUSEKEEPING role
+    const role = req.user.role === 'HOUSEKEEPER' ? 'HOUSEKEEPING' : req.user.role;
+    if (!allowedRoles.includes(role)) {
+      res.status(403).json({ error: 'Your role does not have access to this. Please ask a manager.' });
       return;
     }
 

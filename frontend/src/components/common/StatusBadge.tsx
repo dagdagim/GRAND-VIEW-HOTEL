@@ -11,7 +11,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, type = 'room',
     const s = (status || '').toUpperCase();
 
     // Room & Operational Statuses
-    if (s === 'AVAILABLE' || s === 'READY' || s === 'CLEAN' || s === 'RESOLVED' || s === 'CLOSED' || s === 'SETTLED' || s === 'PAID') {
+    if (s === 'AVAILABLE' || s === 'READY' || s === 'CLEAN' || s === 'RESOLVED' || s === 'CLOSED' || s === 'SETTLED' || s === 'PAID' || s === 'COMPLETED' || s === 'SUCCESS') {
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     }
     if (s === 'OCCUPIED' || s === 'CHECKED_IN' || s === 'SERVED') {
@@ -26,10 +26,13 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, type = 'room',
     if (s === 'DIRTY' || s === 'PENDING' || s === 'NEW') {
       return 'bg-orange-50 text-orange-700 border-orange-200';
     }
+    if (s === 'CHECKED_OUT') {
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+    }
     if (s === 'MAINTENANCE' || s === 'ASSIGNED') {
       return 'bg-purple-50 text-purple-700 border-purple-200';
     }
-    if (s === 'OUT_OF_SERVICE' || s === 'CANCELLED' || s === 'FAILED' || s === 'CRITICAL' || s === 'HIGH') {
+    if (s === 'OUT_OF_SERVICE' || s === 'CANCELLED' || s === 'NO_SHOW' || s === 'UNPAID' || s === 'URGENT' || s === 'FAILED' || s === 'CRITICAL' || s === 'HIGH') {
       return 'bg-rose-50 text-rose-700 border-rose-200';
     }
 
@@ -48,12 +51,12 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, type = 'room',
   };
 
   const formatText = (text: string) => {
-    return text.replace(/_/g, ' ');
+    return (text || 'Unknown').replace(/_/g, ' ');
   };
 
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold tracking-wide border uppercase ${getBadgeStyle()} ${className}`}
+      className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide border uppercase ${getBadgeStyle()} ${className}`}
     >
       <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-75"></span>
       {formatText(status)}

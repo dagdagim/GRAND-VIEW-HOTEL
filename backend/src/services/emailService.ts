@@ -19,6 +19,15 @@ export interface InRoomPasscodeEmailParams {
   clientUrl?: string;
 }
 
+/** Guest details are typed by the public, so they must not be read as HTML. */
+const escapeHtml = (text: unknown): string =>
+  String(text ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+const stayDay = (date: Date | string): string =>
+  new Date(date).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+const birr = (amount: number | undefined): string => `ETB ${(amount || 0).toLocaleString('en-US')}`;
+
 let cachedIpv4Host: string | null = null;
 let cachedTransporter: any = null;
 
@@ -249,6 +258,7 @@ export class EmailService {
       const fromEmail = process.env.GMAIL_USER || 'developerswork444@gmail.com';
       const guestName = guest?.fullName || guest?.name || `${guest?.firstName || ''} ${guest?.lastName || ''}`.trim() || 'Valued Guest';
       const roomName = roomType?.name || reservation?.roomType?.name || 'Grand View Suite';
+      const balance = reservation.pricing?.balance || 0;
 
       const mailOptions = {
         from: `"Grand View Hotel & Suites" <${fromEmail}>`,
@@ -260,12 +270,14 @@ export class EmailService {
               <span style="color: #c29b38; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase;">Grand View Hotel & Suites</span>
               <h2 style="color: #ffffff; margin: 6px 0 0 0; font-size: 22px;">Reservation Confirmed</h2>
             </div>
-            <p>Dear <strong>${guestName}</strong>,</p>
-            <p>Thank you for choosing Grand View Hotel & Suites. Your reservation <strong>#${reservation.bookingNumber}</strong> for <strong>${roomName}</strong> is confirmed and fully paid.</p>
+            <p>Dear <strong>${escapeHtml(guestName)}</strong>,</p>
+            <p>Thank you for choosing Grand View Hotel & Suites. Your reservation <strong>#${reservation.bookingNumber}</strong> for <strong>${roomName}</strong> is confirmed${balance > 0 ? '' : ' and fully paid'}.</p>
             <div style="background: rgba(255,255,255,0.05); border-radius: 12px; padding: 16px; margin: 20px 0; border: 1px solid rgba(255,255,255,0.1);">
-              <p style="margin: 4px 0;"><strong>Check-In:</strong> ${new Date(reservation.checkInDate).toLocaleDateString()}</p>
-              <p style="margin: 4px 0;"><strong>Check-Out:</strong> ${new Date(reservation.checkOutDate).toLocaleDateString()}</p>
-              <p style="margin: 4px 0;"><strong>Total Paid:</strong> ETB ${reservation.pricing?.total?.toLocaleString()}</p>
+              <p style="margin: 4px 0;"><strong>Check-In:</strong> ${stayDay(reservation.checkInDate)}</p>
+              <p style="margin: 4px 0;"><strong>Check-Out:</strong> ${stayDay(reservation.checkOutDate)}</p>
+              <p style="margin: 4px 0;"><strong>Total:</strong> ${birr(reservation.pricing?.total)}</p>
+              <p style="margin: 4px 0;"><strong>Paid:</strong> ${birr(reservation.pricing?.paidAmount)}</p>
+              ${balance > 0 ? `<p style="margin: 4px 0;"><strong>To pay at the hotel:</strong> ${birr(balance)}</p>` : ''}
             </div>
             <p style="color: #94a3b8; font-size: 13px; line-height: 1.5;">Upon arrival and front desk check-in approval, you will receive an in-room digital access code to access 24/7 room service dining, housekeeping requests, and concierge directly from your smartphone.</p>
             <div style="text-align: center; margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 12px; color: #64748b;">
@@ -303,11 +315,11 @@ export class EmailService {
       checkOutDate,
       wifiSsid = 'GrandView_Guest_5G',
       wifiPassword = 'WelcomeGrandView2026',
-      hotelPhone = '+251 11 661 8000'
+      hotelPhone = '+251 11 667 8000'
     } = params;
 
     const formattedCheckout = checkOutDate 
-      ? new Date(checkOutDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+      ? stayDay(checkOutDate)
       : 'Your Departure Date';
 
     // For emails delivered to guests, NEVER use localhost.
@@ -356,7 +368,7 @@ export class EmailService {
     </div>
     <div class="content">
       <p class="welcome-text">
-        Dear <strong>${guestName}</strong>,<br><br>
+        Dear <strong>${escapeHtml(guestName)}</strong>,<br><br>
         Your check-in has been approved by the Front Desk. Welcome to <strong>Room ${roomNumber}</strong> (${roomType}).
         Use your personal one-time access code below to unlock your smart in-room guest services.
       </p>

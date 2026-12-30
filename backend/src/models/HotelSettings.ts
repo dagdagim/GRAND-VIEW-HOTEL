@@ -37,6 +37,8 @@ export interface IHotelSettings extends Document {
     telebirrEnabled: boolean;
     stripeEnabled: boolean;
   };
+  wifiSsid: string;
+  wifiPassword: string;
   features: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -91,6 +93,9 @@ const HotelSettingsSchema = new Schema<IHotelSettings>(
       telebirrEnabled: { type: Boolean, default: true },
       stripeEnabled: { type: Boolean, default: false }
     },
+    // Shown to checked-in guests only (portal, room card and passcode email)
+    wifiSsid: { type: String, default: 'GrandView_Guest_5G' },
+    wifiPassword: { type: String, default: 'WelcomeGrandView2026' },
     features: {
       type: [String],
       default: [

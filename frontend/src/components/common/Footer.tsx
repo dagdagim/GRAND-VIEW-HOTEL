@@ -1,8 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { telHref, useHotelInfo } from '../../lib/hotel';
 import { MapPin, Phone, Mail, Clock, ShieldCheck, Heart } from 'lucide-react';
 
 export const Footer: React.FC = () => {
+  const hotel = useHotelInfo();
   return (
     <footer className="bg-stone-900 text-stone-300 pt-16 pb-12 border-t border-stone-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
@@ -16,7 +18,7 @@ export const Footer: React.FC = () => {
               <span className="block font-serif text-lg tracking-wider font-semibold text-white">
                 GRAND VIEW
               </span>
-              <span className="block text-[9px] tracking-[0.25em] uppercase text-stone-400 font-medium">
+              <span className="block text-[11px] tracking-[0.25em] uppercase text-stone-400 font-medium">
                 Hotel & Suites
               </span>
             </div>
@@ -53,7 +55,7 @@ export const Footer: React.FC = () => {
           <ul className="space-y-2 text-xs text-stone-400">
             <li className="flex items-center space-x-2">
               <Clock className="w-3.5 h-3.5 text-gold" />
-              <span>Check-in: 14:00 | Check-out: 11:00</span>
+              <span>Check-in from {hotel.checkInTime}, check-out by {hotel.checkOutTime}</span>
             </li>
             <li>Free cancellation up to 48 hours prior</li>
             <li>Complimentary Airport Shuttle (Every 30m)</li>
@@ -71,22 +73,22 @@ export const Footer: React.FC = () => {
           <div className="space-y-3 text-xs text-stone-400">
             <div className="flex items-start space-x-2.5">
               <MapPin className="w-4 h-4 text-gold shrink-0 mt-0.5" />
-              <span>Cameroon Street, Bole Sub-City, Addis Ababa, Ethiopia</span>
+              <span>{hotel.address}</span>
             </div>
             <div className="flex items-center space-x-2.5">
               <Phone className="w-4 h-4 text-gold shrink-0" />
-              <span>+251 11 667 8000</span>
+              <a href={telHref(hotel.phone)} className="hover:text-gold">{hotel.phone}</a>
             </div>
             <div className="flex items-center space-x-2.5">
               <Mail className="w-4 h-4 text-gold shrink-0" />
-              <span>reservations@grandviewhotel.com</span>
+              <a href={`mailto:${hotel.email}`} className="hover:text-gold break-all">{hotel.email}</a>
             </div>
             <div className="pt-2">
               <Link
                 to="/pms/dashboard"
                 className="inline-block text-[11px] font-semibold text-gold hover:text-gold-light underline underline-offset-4"
               >
-                Staff Access & Administration Portal →
+                Staff sign-in
               </Link>
             </div>
           </div>

@@ -14,9 +14,13 @@ import {
   AuditLog,
   Notification
 } from '../models/index.js';
+import { jwtSecret } from '../config/secrets.js';
 import { FolioService } from '../services/folioService.js';
+import { isPasscodeExpired, passcodeExpiry } from '../services/stayService.js';
+import { newCode } from '../utils/codes.js';
+import { sendError } from '../utils/http.js';
+import { getRates, priceOf } from '../utils/pricing.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_hotel_pms_key_2026_jwt_token_secure';
 
 export interface AuthenticatedGuestRequest extends Request {
   guestSession?: {
@@ -44,7 +48,7 @@ export const authenticateGuestSession = async (
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const decoded = jwt.verify(token, jwtSecret()) as any;
 
     if (!decoded || decoded.type !== 'GUEST_ROOM_PORTAL' || !decoded.stayId) {
       res.status(401).json({ error: 'Invalid guest session token.' });
@@ -70,7 +74,7 @@ export const authenticateGuestSession = async (
       return;
     }
 
-    if (stay.guestAccessCodeExpiresAt && new Date(stay.guestAccessCodeExpiresAt) <= new Date()) {
+    if (isPasscodeExpired(stay)) {
       res.status(401).json({ 
         error: 'Your room access passcode has expired. Please contact reception to extend your access.',
         expired: true
@@ -131,12 +135,12 @@ export const loginRoomPortal = async (req: Request, res: Response): Promise<void
     }
 
     // Verify expiration
-    if (stay.guestAccessCodeExpiresAt && new Date(stay.guestAccessCodeExpiresAt) <= new Date()) {
+    if (isPasscodeExpired(stay)) {
       res.status(401).json({ error: 'This room passcode has expired. Please ask reception for a fresh access code.' });
       return;
     }
 
-    // Generate Guest Portal JWT (expires in 3 days)
+    // The session lasts as long as the room access; checking out ends it at once
     const token = jwt.sign(
       {
         type: 'GUEST_ROOM_PORTAL',
@@ -146,8 +150,8 @@ export const loginRoomPortal = async (req: Request, res: Response): Promise<void
         guestId: stay.guest._id.toString(),
         folioId: stay.folio?.toString()
       },
-      JWT_SECRET,
-      { expiresIn: '3d' }
+      jwtSecret(),
+      { expiresIn: Math.max(60, Math.floor((passcodeExpiry(stay.scheduledCheckOut).getTime() - Date.now()) / 1000)) }
     );
 
     res.json({
@@ -158,7 +162,7 @@ export const loginRoomPortal = async (req: Request, res: Response): Promise<void
         name: (stay.guest as any)?.fullName || (stay.guest as any)?.name,
         email: (stay.guest as any)?.email,
         phone: (stay.guest as any)?.phone,
-        vipTier: (stay.guest as any)?.vipTier || 'STANDARD'
+        vipTier: (stay.guest as any)?.vipLevel || 'STANDARD'
       },
       stay: {
         stayId: stay._id,
@@ -175,8 +179,8 @@ export const loginRoomPortal = async (req: Request, res: Response): Promise<void
         dayFinishedNotes: stay.dayFinishedNotes || ''
       }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -194,12 +198,7 @@ export const getStayInfo = async (req: AuthenticatedGuestRequest, res: Response)
       return;
     }
 
-    const settings = await HotelSettings.findOne() || {
-      wifiSsid: 'GrandView_Guest_5G',
-      wifiPassword: 'WelcomeGrandView2026',
-      phone: '+251 11 661 8000',
-      address: 'Cameroon Street, Bole Sub-City, Addis Ababa, Ethiopia'
-    };
+    const settings = (await HotelSettings.findOne()) || new HotelSettings();
 
     const roomNum = (room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
     const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
@@ -211,7 +210,7 @@ export const getStayInfo = async (req: AuthenticatedGuestRequest, res: Response)
           name: guestName,
           email: (stay.guest as any)?.email,
           phone: (stay.guest as any)?.phone,
-          vipTier: (stay.guest as any)?.vipTier || 'STANDARD'
+          vipTier: (stay.guest as any)?.vipLevel || 'STANDARD'
         },
         room: {
           roomNumber: roomNum,
@@ -234,19 +233,19 @@ export const getStayInfo = async (req: AuthenticatedGuestRequest, res: Response)
           dayFinishedNotes: stay.dayFinishedNotes || ''
         },
         hotelInfo: {
-          name: 'Grand View Hotel & Suites',
-          wifiSsid: (settings as any).wifiSsid || 'GrandView_Guest_5G',
-          wifiPassword: (settings as any).wifiPassword || 'WelcomeGrandView2026',
-          frontDeskPhone: (settings as any).phone || '+251 11 661 8000',
+          name: settings.hotelName,
+          wifiSsid: settings.wifiSsid,
+          wifiPassword: settings.wifiPassword,
+          frontDeskPhone: settings.contact.phone,
           frontDeskExtension: '0',
           roomServiceExtension: '202',
-          address: (settings as any).address || 'Cameroon Street, Bole Sub-City, Addis Ababa',
-          checkOutStandardTime: '11:00 AM'
+          address: [settings.address.street, settings.address.city].filter(Boolean).join(', '),
+          checkOutStandardTime: settings.operational.checkOutTime
         }
       }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -264,8 +263,8 @@ export const toggleDoNotDisturb = async (req: AuthenticatedGuestRequest, res: Re
         ? 'Do Not Disturb activated. Our staff will not knock or service your room until toggled off.' 
         : 'Do Not Disturb deactivated.'
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -291,8 +290,8 @@ export const getInRoomMenu = async (req: Request, res: Response): Promise<void> 
       totalItems: items.length,
       categories
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -322,7 +321,7 @@ export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res:
         return;
       }
 
-      const quantity = Math.max(1, parseInt(item.quantity) || 1);
+      const quantity = Math.min(20, Math.max(1, parseInt(item.quantity) || 1));
       const itemSubtotal = menuItem.price * quantity;
       subtotal += itemSubtotal;
 
@@ -337,13 +336,8 @@ export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res:
       });
     }
 
-    const taxRate = 0.15; // 15% VAT
-    const serviceRate = 0.10; // 10% Service Charge
-    const tax = Math.round(subtotal * taxRate);
-    const serviceCharge = Math.round(subtotal * serviceRate);
-    const total = subtotal + tax + serviceCharge;
-
-    const orderNumber = `ORD-RS-${Date.now().toString().slice(-5)}`;
+    const price = priceOf(subtotal, await getRates());
+    const orderNumber = newCode('ORD');
 
     // Calculate total kitchen preparation time based on food items
     const maxFoodPrepTime = Math.max(...populatedItems.map(i => i.preparationTimeMinutes || 20), 15);
@@ -357,10 +351,7 @@ export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res:
       orderNumber,
       orderType: 'ROOM_SERVICE',
       items: populatedItems,
-      subtotal,
-      tax,
-      serviceCharge,
-      total,
+      ...price,
       status: 'NEW',
       chargedToRoom: true,
       room: roomId,
@@ -381,12 +372,19 @@ export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res:
         category: 'ROOM_SERVICE',
         description: `Room Service In-Room Dining (${orderNumber})`,
         quantity: 1,
-        unitPrice: subtotal,
-        taxRate,
-        serviceChargeRate: serviceRate,
-        referenceId: newOrder._id.toString()
+        unitPrice: price.subtotal,
+        referenceId: orderNumber
       });
     }
+
+    await Notification.create({
+      title: `Room service: Room ${roomNum}`,
+      message: `Order ${orderNumber}: ${populatedItems.map((item) => `${item.quantity}x ${item.name}`).join(', ')}`,
+      type: 'ROOM_CHARGED',
+      referenceId: newOrder._id.toString(),
+      referenceModel: 'RestaurantOrder',
+      targetRoles: ['RESTAURANT_STAFF', 'HOTEL_MANAGER']
+    });
 
     // Create Audit Log
     await AuditLog.create({
@@ -394,7 +392,7 @@ export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res:
       action: 'ROOM_SERVICE_ORDER',
       resource: 'RestaurantOrder',
       resourceId: newOrder._id.toString(),
-      details: `Placed Room Service order #${orderNumber} for Room ${roomNum} (Total: ETB ${total})`
+      details: `Placed Room Service order #${orderNumber} for Room ${roomNum} (Total: ETB ${price.total})`
     });
 
     res.status(201).json({
@@ -402,8 +400,8 @@ export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res:
       message: `In-room dining order #${orderNumber} placed successfully! The kitchen is preparing your order.`,
       order: newOrder
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -439,8 +437,8 @@ export const getInRoomFolio = async (req: AuthenticatedGuestRequest, res: Respon
         status: folio.status
       }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -460,7 +458,7 @@ export const createServiceRequest = async (req: AuthenticatedGuestRequest, res: 
     const guestId = (stay.guest as any)?._id || stay.guest;
     const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
 
-    const requestNumber = `REQ-${roomNum}-${Date.now().toString().slice(-4)}`;
+    const requestNumber = newCode('REQ');
 
     const newRequest = new GuestServiceRequest({
       requestNumber,
@@ -480,7 +478,7 @@ export const createServiceRequest = async (req: AuthenticatedGuestRequest, res: 
 
     // Auto-create Housekeeping Task if category is Housekeeping
     if (category === 'HOUSEKEEPING') {
-      const taskNumber = `HK-GUEST-${Date.now().toString().slice(-4)}`;
+      const taskNumber = newCode('HK');
       const hkTask = await HousekeepingTask.create({
         taskNumber,
         room: roomId,
@@ -501,27 +499,28 @@ export const createServiceRequest = async (req: AuthenticatedGuestRequest, res: 
 
     // Auto-create Maintenance Ticket if category is Maintenance
     if (category === 'MAINTENANCE') {
-      const ticketNumber = `MNT-GUEST-${Date.now().toString().slice(-4)}`;
+      const ticketNumber = newCode('MNT');
       await MaintenanceTicket.create({
         ticketNumber,
         room: roomId,
-        category: 'ELECTRICAL',
+        category: 'OTHER',
         priority: priority === 'URGENT' ? 'CRITICAL' : 'HIGH',
         status: 'OPEN',
         issueTitle: `Guest In-Room Defect: ${item}`,
         description: `Reported by Room ${roomNum} guest (${guestName}): ${specialInstructions || item}`,
-        reportedByName: guestName
+        reportedByName: guestName,
+        guestServiceRequest: newRequest._id
       });
     }
 
     // Create Notification for Reception & Front Desk
     await Notification.create({
-      title: `🛎️ Guest Request: Room ${roomNum} (${guestName})`,
-      message: `Guest in Room ${roomNum} requested [${category}] "${item}". ${specialInstructions ? 'Notes: ' + specialInstructions : ''}`,
+      title: `Room ${roomNum}: ${item}`,
+      message: `${guestName} asked for this from the room page.${specialInstructions ? ` Note: ${specialInstructions}` : ''}`,
       type: category === 'MAINTENANCE' ? 'MAINTENANCE_ALERT' : 'ROOM_READY',
       referenceId: newRequest._id.toString(),
       referenceModel: 'GuestServiceRequest',
-      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER'],
+      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER', ...(category === 'MAINTENANCE' ? ['MAINTENANCE'] : category === 'HOUSEKEEPING' ? ['HOUSEKEEPING'] : [])],
       isRead: false
     });
 
@@ -539,8 +538,8 @@ export const createServiceRequest = async (req: AuthenticatedGuestRequest, res: 
       message: `Your request for "${item}" has been received. Our team will assist you promptly.`,
       request: newRequest
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -563,8 +562,8 @@ export const getMyOrdersAndRequests = async (req: AuthenticatedGuestRequest, res
         requests
       }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -579,7 +578,7 @@ export const requestExpressCheckout = async (req: AuthenticatedGuestRequest, res
     const guestId = (stay.guest as any)?._id || stay.guest || req.guestSession?.guestId;
     const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
 
-    const requestNumber = `EXP-CHK-${roomNum}-${Date.now().toString().slice(-4)}`;
+    const requestNumber = newCode('EXP');
 
     const expRequest = new GuestServiceRequest({
       requestNumber,
@@ -597,6 +596,15 @@ export const requestExpressCheckout = async (req: AuthenticatedGuestRequest, res
 
     await expRequest.save();
 
+    await Notification.create({
+      title: `Express check-out: Room ${roomNum}`,
+      message: `${guestName} would like to check out at ${preferredTime || '11:00'}. Please prepare the bill.`,
+      type: 'UPCOMING_DEPARTURE',
+      referenceId: stay._id.toString(),
+      referenceModel: 'Stay',
+      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER']
+    });
+
     await AuditLog.create({
       userName: guestName,
       action: 'EXPRESS_CHECKOUT_REQUEST',
@@ -610,8 +618,8 @@ export const requestExpressCheckout = async (req: AuthenticatedGuestRequest, res
       message: 'Express check-out notice sent to Front Desk. Your final invoice is being prepared.',
       request: expRequest
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -636,8 +644,8 @@ export const getRoomPublicStatus = async (req: Request, res: Response): Promise<
         ? 'Room is currently occupied with an active stay.' 
         : 'Room is currently checked out / unoccupied. Guest portal access is only active during an in-house stay.'
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -672,7 +680,7 @@ export const placeDayFinished = async (req: AuthenticatedGuestRequest, res: Resp
     await stay.save();
 
     // 2. Create GuestServiceRequest for Reception & Staff Tracking
-    const requestNumber = `DAY-END-${roomNum}-${Date.now().toString().slice(-4)}`;
+    const requestNumber = newCode('DAY');
     const nightInstructions = [
       enableDnd ? 'Do Not Disturb: Active' : 'Do Not Disturb: Off',
       stay.wakeUpCallTime ? `Wake-Up Call: ${stay.wakeUpCallTime}` : 'Wake-Up Call: None',
@@ -689,7 +697,7 @@ export const placeDayFinished = async (req: AuthenticatedGuestRequest, res: Resp
       guest: guestId,
       guestName,
       category: 'DAY_FINISHED',
-      item: stay.wakeUpCallTime ? `Day Finished (Wake-Up: ${stay.wakeUpCallTime})` : 'Day Finished - Retired for Night',
+      item: stay.wakeUpCallTime ? `Good night, wake-up call at ${stay.wakeUpCallTime}` : 'Good night, no wake-up call',
       priority: stay.wakeUpCallTime || stay.turndownRequested ? 'HIGH' : 'MEDIUM',
       status: 'PENDING',
       specialInstructions: nightInstructions
@@ -698,29 +706,30 @@ export const placeDayFinished = async (req: AuthenticatedGuestRequest, res: Resp
 
     // 3. Auto-create Housekeeping Task if turndown or fresh amenities requested
     if (stay.turndownRequested) {
-      const hkTaskNumber = `HK-NIGHT-${Date.now().toString().slice(-4)}`;
+      const hkTaskNumber = newCode('HK');
       await HousekeepingTask.create({
         taskNumber: hkTaskNumber,
         room: roomId,
         taskType: 'TURNDOWN',
         priority: 'HIGH',
-        stage: 'IN_PROGRESS',
+        stage: 'DIRTY',
+        guestServiceRequest: newRequest._id,
         notes: `Evening Turndown for Room ${roomNum} (${guestName}): ${turndownItem}. Notes: ${stay.dayFinishedNotes || 'None'}`
       });
     }
 
     // 4. Create Real-Time PMS Notification for Receptionist & Hotel Manager
     const alertParts = [
-      stay.wakeUpCallTime ? `⏰ Wake-Up Call: ${stay.wakeUpCallTime}.` : 'No wake-up call requested.',
-      enableDnd ? '🔕 DND enabled.' : '',
-      stay.turndownRequested ? '🛏️ Turndown/water requested.' : '',
-      stay.breakfastPreference ? `🍳 Breakfast: ${stay.breakfastPreference}.` : '',
-      stay.dayFinishedNotes ? `📝 "${stay.dayFinishedNotes}"` : ''
+      stay.wakeUpCallTime ? `Wake-up call at ${stay.wakeUpCallTime}.` : 'No wake-up call.',
+      enableDnd ? 'Do not disturb is on.' : '',
+      stay.turndownRequested ? 'Wants evening room service and water.' : '',
+      stay.breakfastPreference ? `${stay.breakfastPreference}.` : '',
+      stay.dayFinishedNotes ? `Note: ${stay.dayFinishedNotes}` : ''
     ].filter(Boolean).join(' ');
 
     await Notification.create({
-      title: `🌙 Day Finished: Room ${roomNum} (${guestName})`,
-      message: `${guestName} in Room ${roomNum} placed Day Finished at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ${alertParts}`,
+      title: `Good night: Room ${roomNum}`,
+      message: `${guestName} is going to sleep. ${alertParts}`,
       type: 'GUEST_DAY_FINISHED',
       referenceId: stay._id.toString(),
       referenceModel: 'Stay',
@@ -749,8 +758,8 @@ export const placeDayFinished = async (req: AuthenticatedGuestRequest, res: Resp
       dayFinishedNotes: stay.dayFinishedNotes,
       request: newRequest
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -777,8 +786,8 @@ export const reopenDay = async (req: AuthenticatedGuestRequest, res: Response): 
       message: `Day resumed! In-room daytime services and concierge are active.`,
       dayFinished: false
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 

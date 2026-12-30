@@ -1,5 +1,8 @@
-import { Folio, IFolio, IFolioItem, Payment, Reservation, Stay } from '../models/index.js';
+import { Folio, IFolio, IFolioItem, IReservation, Payment, Reservation, Room, Stay } from '../models/index.js';
 import { Types } from 'mongoose';
+import { getRates, priceOf, round2 } from '../utils/pricing.js';
+import { newCode } from '../utils/codes.js';
+import { HttpError } from '../utils/http.js';
 
 export class FolioService {
   /**
@@ -30,7 +33,28 @@ export class FolioService {
       status: 'PAID'
     });
 
-    const paidTotal = payments.reduce((acc, p) => acc + p.amount, 0);
+    let paidTotal = payments.reduce((acc, p) => acc + p.amount, 0);
+
+    // Older walk-in deposits were written on the folio without a payment record, so the first
+    // recalculation used to erase them. Give such a deposit its record instead.
+    const unrecorded = round2((folio.paidTotal || 0) - paidTotal);
+    if (!folio.recalculatedAt && unrecorded > 0) {
+      const reservation = await Reservation.findById(folio.reservation).select('paymentMethod');
+      const method = reservation?.paymentMethod;
+      const deposit = await Payment.create({
+        transactionId: newCode('DEP'),
+        folio: folio._id,
+        reservation: folio.reservation,
+        guest: folio.guest,
+        amount: unrecorded,
+        paymentMethod: !method || method === 'PAY_AT_HOTEL' ? 'CASH' : method,
+        status: 'PAID',
+        paidAt: folio.createdAt,
+        notes: 'Deposit taken when the booking was made'
+      });
+      folio.payments.push(deposit._id as Types.ObjectId);
+      paidTotal += unrecorded;
+    }
     const balance = Math.round((grandTotal - paidTotal) * 100) / 100;
 
     folio.subtotal = Math.round(subtotal * 100) / 100;
@@ -40,7 +64,9 @@ export class FolioService {
     folio.paidTotal = Math.round(paidTotal * 100) / 100;
     folio.balance = balance;
 
-    if (balance <= 0 && paidTotal > 0) {
+    if (folio.status === 'CLOSED') {
+      // A closed folio (cancelled booking) stays closed
+    } else if (balance <= 0 && paidTotal > 0) {
       folio.status = 'SETTLED';
     } else if (folio.status === 'SETTLED' && balance > 0) {
       folio.status = 'OPEN';
@@ -83,13 +109,11 @@ export class FolioService {
     const folio = await Folio.findById(folioId);
     if (!folio) throw new Error('Folio not found');
 
-    const taxRate = item.taxRate ?? 0.15; // 15% VAT default
-    const serviceChargeRate = item.serviceChargeRate ?? 0.10; // 10% service charge default
-
-    const subtotal = Math.round(item.quantity * item.unitPrice * 100) / 100;
-    const tax = Math.round(subtotal * taxRate * 100) / 100;
-    const serviceCharge = Math.round(subtotal * serviceChargeRate * 100) / 100;
-    const total = Math.round((subtotal + tax + serviceCharge) * 100) / 100;
+    const rates = await getRates();
+    const { subtotal, tax, serviceCharge, total } = priceOf(item.quantity * item.unitPrice, {
+      taxRate: item.taxRate ?? rates.taxRate,
+      serviceChargeRate: item.serviceChargeRate ?? rates.serviceChargeRate
+    });
 
     folio.items.push({
       date: new Date(),
@@ -109,12 +133,10 @@ export class FolioService {
     return this.recalculateFolio(folio._id);
   }
 
-  /**
-   * Charge an order directly to an in-house room
-   */
+  /** Charge an order to the guest staying in a room. */
   public static async chargeRoomByRoomNumber(
     roomNumber: string,
-    chargeDetails: {
+    charge: {
       category: IFolioItem['category'];
       description: string;
       amount: number;
@@ -122,27 +144,53 @@ export class FolioService {
       postedBy?: Types.ObjectId;
     }
   ): Promise<{ folio: IFolio; stay: any }> {
-    const stay = await Stay.findOne({ status: 'IN_HOUSE' })
-      .populate({
-        path: 'room',
-        match: { roomNumber: roomNumber.trim() }
-      })
-      .populate('folio')
-      .populate('guest');
+    const room = await Room.findOne({ roomNumber: roomNumber.trim(), isActive: true });
+    const stay = room && (await Stay.findOne({ room: room._id, status: 'IN_HOUSE' }).populate('guest'));
+    if (!stay?.folio) throw new HttpError(400, `There is no checked-in guest in Room ${roomNumber}.`);
 
-    if (!stay || !stay.room) {
-      throw new Error(`No checked-in guest found in Room ${roomNumber}`);
-    }
-
-    const folio = await this.addCharge(stay.folio._id, {
-      category: chargeDetails.category,
-      description: chargeDetails.description,
+    const folio = await this.addCharge(stay.folio, {
+      category: charge.category,
+      description: charge.description,
       quantity: 1,
-      unitPrice: chargeDetails.amount,
-      referenceId: chargeDetails.referenceId,
-      postedBy: chargeDetails.postedBy
+      unitPrice: charge.amount,
+      referenceId: charge.referenceId,
+      postedBy: charge.postedBy
     });
-
     return { folio, stay };
+  }
+
+  /** The folio of a reservation, created with its room charge when it does not exist yet. */
+  public static async ensureFolio(reservation: IReservation, roomId?: Types.ObjectId): Promise<IFolio> {
+    const existing = await Folio.findOne({ reservation: reservation._id });
+    if (existing) return existing;
+
+    const { pricing, nights } = reservation;
+    return Folio.create({
+      folioNumber: `FOL-${reservation.bookingNumber.replace('GVH-', '')}`,
+      reservation: reservation._id,
+      guest: (reservation.guest as any)?._id || reservation.guest,
+      room: roomId,
+      items: [
+        {
+          date: new Date(),
+          category: 'ROOM_CHARGE',
+          description: `Room stay - ${nights} night${nights > 1 ? 's' : ''}`,
+          quantity: nights,
+          unitPrice: pricing.roomRatePerNight,
+          subtotal: pricing.subtotal,
+          tax: pricing.tax,
+          serviceCharge: pricing.serviceCharge,
+          total: round2(pricing.subtotal + pricing.tax + pricing.serviceCharge)
+        }
+      ],
+      subtotal: pricing.subtotal,
+      taxTotal: pricing.tax,
+      serviceChargeTotal: pricing.serviceCharge,
+      discountTotal: pricing.discount || 0,
+      grandTotal: pricing.total,
+      paidTotal: pricing.paidAmount || 0,
+      balance: pricing.balance,
+      status: 'OPEN'
+    });
   }
 }

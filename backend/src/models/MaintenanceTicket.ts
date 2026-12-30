@@ -32,6 +32,7 @@ export interface IMaintenanceTicket extends Document {
   reportedBy?: Types.ObjectId;
   reportedByName?: string;
   assignedTo?: Types.ObjectId;
+  guestServiceRequest?: Types.ObjectId;
   resolutionNotes?: string;
   cost?: number;
   resolvedAt?: Date;
@@ -68,6 +69,7 @@ const MaintenanceTicketSchema = new Schema<IMaintenanceTicket>(
     reportedBy: { type: Schema.Types.ObjectId, ref: 'User', required: false },
     reportedByName: { type: String },
     assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
+    guestServiceRequest: { type: Schema.Types.ObjectId, ref: 'GuestServiceRequest', index: true },
     resolutionNotes: { type: String },
     cost: { type: Number, default: 0 },
     resolvedAt: { type: Date },

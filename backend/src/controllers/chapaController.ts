@@ -1,154 +1,100 @@
 import { Request, Response } from 'express';
+import { Reservation } from '../models/index.js';
 import { ChapaService } from '../services/chapaService.js';
-import { Reservation, Folio, Payment } from '../models/index.js';
+import { FolioService } from '../services/folioService.js';
+import { PaymentService } from '../services/paymentService.js';
+import { clientUrlFor, HttpError, sendError, serverUrl } from '../utils/http.js';
 
-export const initializeChapaPayment = async (req: Request, res: Response) => {
+/** Open a Chapa payment page for what is still owed on a booking. The amount never comes from the browser. */
+export const startBookingPayment = async (req: Request, reservation: any) => {
+  const { bookingNumber, guest } = reservation;
+  const folio = await FolioService.recalculateFolio((await FolioService.ensureFolio(reservation))._id as any);
+  if (folio.balance <= 0) throw new HttpError(400, 'This booking is already fully paid.');
+
+  const txRef = `tx-gvh-${bookingNumber.toLowerCase()}-${Date.now()}`;
+  const session = await ChapaService.initializeTransaction({
+    amount: folio.balance,
+    currency: 'ETB',
+    email: guest.email,
+    firstName: guest.firstName,
+    lastName: guest.lastName,
+    phone: guest.phone,
+    txRef,
+    callbackUrl: `${serverUrl()}/api/public/chapa/callback/${txRef}`,
+    returnUrl: `${clientUrlFor(req)}/booking/confirmation/${bookingNumber}?tx_ref=${txRef}`,
+    title: 'Grand View',
+    description: `Room Stay ${bookingNumber}`,
+    metadata: { reservationId: String(reservation._id) }
+  });
+
+  await PaymentService.initializePayment({
+    transactionId: txRef,
+    folioId: String(folio._id),
+    reservationId: String(reservation._id),
+    guestId: String(guest._id),
+    amount: folio.balance,
+    paymentMethod: 'CHAPA',
+    notes: `Online payment for booking #${bookingNumber}`
+  });
+  await Reservation.updateOne({ _id: reservation._id }, { paymentGatewayReference: txRef });
+
+  return { checkoutUrl: session.checkoutUrl, txRef };
+};
+
+export const initializeChapaPayment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { reservationId, folioId, amount, email, firstName, lastName, phone, returnUrl } = req.body;
-
-    let resItem: any = null;
-    if (reservationId) {
-      resItem = await Reservation.findById(reservationId).populate('guest roomType');
+    const reservation = await Reservation.findOne({
+      bookingNumber: String(req.body.bookingNumber || '').toUpperCase().trim()
+    }).populate('guest');
+    if (!reservation) throw new HttpError(404, 'Booking not found.');
+    if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
+      throw new HttpError(400, 'This booking can no longer be paid online. Please contact the hotel.');
     }
 
-    const payAmount = Number(amount || resItem?.pricing?.total || 0);
-    if (!payAmount || payAmount <= 0) {
-      return res.status(400).json({ error: 'Valid payment amount is required.' });
+    let session;
+    try {
+      session = await startBookingPayment(req, reservation);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(502, 'The payment page could not be opened. Please try again in a moment.');
     }
-
-    const incomingOrigin = req.body.clientUrl || req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : undefined);
-    let clientUrl: string;
-    if (incomingOrigin && !incomingOrigin.includes('localhost')) {
-      clientUrl = incomingOrigin;
-    } else if (process.env.CLIENT_URL && !process.env.CLIENT_URL.includes('localhost')) {
-      clientUrl = process.env.CLIENT_URL;
-    } else if (process.env.NODE_ENV === 'production') {
-      clientUrl = 'https://grand-view-hotel.onrender.com';
-    } else {
-      clientUrl = incomingOrigin || process.env.CLIENT_URL || 'http://localhost:5173';
-    }
-
-    let serverUrl = process.env.SERVER_URL;
-    if (!serverUrl || serverUrl.includes('localhost')) {
-      if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
-        serverUrl = 'https://grand-view-hotel-backend.vercel.app';
-      } else {
-        serverUrl = serverUrl || `http://localhost:${process.env.PORT || 5000}`;
-      }
-    }
-
-    const txRef = `tx-gvh-${resItem ? resItem.bookingNumber.toLowerCase() : Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    const guestEmail = email || resItem?.guest?.email || 'guest@grandviewhotel.com';
-    const gFirstName = firstName || resItem?.guest?.firstName || resItem?.guest?.fullName?.split(' ')[0] || 'Guest';
-    const gLastName = lastName || resItem?.guest?.lastName || resItem?.guest?.fullName?.split(' ').slice(1).join(' ') || 'Customer';
-    const gPhone = phone || resItem?.guest?.phone || undefined;
-
-    const session = await ChapaService.initializeTransaction({
-      amount: payAmount,
-      currency: 'ETB',
-      email: guestEmail,
-      firstName: gFirstName,
-      lastName: gLastName,
-      phone: gPhone,
-      txRef,
-      callbackUrl: `${serverUrl}/api/public/chapa/callback/${txRef}`,
-      returnUrl: returnUrl || (resItem ? `${clientUrl}/booking/confirmation/${resItem.bookingNumber}?chapa_status=success&tx_ref=${txRef}` : `${clientUrl}/?chapa_status=success`),
-      title: 'Grand View',
-      description: resItem ? `Booking #${resItem.bookingNumber}` : 'Hotel Settlement',
-      metadata: {
-        reservationId: resItem?._id?.toString(),
-        folioId: folioId || undefined
-      }
-    });
-
-    // Record pending Payment in database with guaranteed valid Folio
-    if (resItem) {
-      let targetFolio = folioId
-        ? await Folio.findById(folioId)
-        : await Folio.findOne({ reservation: resItem._id });
-
-      if (!targetFolio) {
-        targetFolio = await Folio.create({
-          folioNumber: `FOL-${resItem.bookingNumber}`,
-          reservation: resItem._id,
-          guest: resItem.guest?._id || resItem.guest,
-          grandTotal: payAmount,
-          balance: payAmount,
-          status: 'OPEN'
-        });
-      }
-
-      await Payment.create({
-        transactionId: txRef,
-        folio: targetFolio._id,
-        reservation: resItem._id,
-        guest: resItem.guest?._id || resItem.guest,
-        amount: payAmount,
-        currency: 'ETB',
-        paymentMethod: 'CHAPA',
-        status: 'PENDING',
-        providerReference: txRef,
-        notes: `Chapa hosted checkout initiated: ${txRef}`
-      });
-
-      resItem.paymentGatewayReference = txRef;
-      await resItem.save();
-    }
-
-    res.status(200).json({
-      success: true,
-      checkoutUrl: session.checkoutUrl,
-      txRef: session.txRef
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to initialize Chapa payment session.' });
+    res.json({ success: true, ...session });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
-export const verifyChapaPayment = async (req: Request, res: Response) => {
+export const verifyChapaPayment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { txRef } = req.params;
-    if (!txRef) {
-      return res.status(400).json({ error: 'Transaction reference is required.' });
-    }
-
-    const result = await ChapaService.verifyAndConfirmPayment(txRef);
-    res.status(200).json(result);
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Failed to verify payment with Chapa.' });
+    const { verified, message, reservation } = await ChapaService.verifyAndConfirmPayment(req.params.txRef);
+    res.json({ verified, message, bookingNumber: reservation?.bookingNumber });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
-export const chapaCallback = async (req: Request, res: Response) => {
+export const chapaCallback = async (req: Request, res: Response): Promise<void> => {
+  const { txRef } = req.params;
+  let bookingNumber: string | undefined;
   try {
-    const { txRef } = req.params;
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-
-    if (txRef) {
-      const result = await ChapaService.verifyAndConfirmPayment(txRef);
-      if (result.reservation?.bookingNumber) {
-        return res.redirect(`${clientUrl}/booking/confirmation/${result.reservation.bookingNumber}?chapa_verified=true&tx_ref=${txRef}`);
-      }
-    }
-
-    res.redirect(`${clientUrl}/?chapa_verified=true`);
-  } catch (error: any) {
-    console.error('Chapa callback handling error:', error);
-    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
-    res.redirect(`${clientUrl}/?chapa_error=verification_failed`);
+    bookingNumber = (await ChapaService.verifyAndConfirmPayment(txRef)).reservation?.bookingNumber;
+  } catch (error) {
+    console.error('[Chapa] Callback failed:', error);
   }
+  res.redirect(
+    bookingNumber
+      ? `${clientUrlFor(req)}/booking/confirmation/${bookingNumber}?tx_ref=${encodeURIComponent(txRef)}`
+      : clientUrlFor(req)
+  );
 };
 
-export const chapaWebhook = async (req: Request, res: Response) => {
+/** Chapa calls this when a payment changes. The body is only a hint: the payment is always checked with Chapa. */
+export const chapaWebhook = async (req: Request, res: Response): Promise<void> => {
   try {
-    const txRef = req.body?.tx_ref || req.body?.trx_ref || req.query?.tx_ref;
-    if (txRef) {
-      await ChapaService.verifyAndConfirmPayment(String(txRef));
-    }
-    res.status(200).json({ status: 'success' });
-  } catch (error: any) {
-    console.error('Chapa webhook error:', error);
-    res.status(500).json({ error: error.message });
+    const txRef = req.body?.tx_ref || req.body?.trx_ref;
+    if (typeof txRef === 'string') await ChapaService.verifyAndConfirmPayment(txRef);
+    res.json({ status: 'success' });
+  } catch (error) {
+    sendError(res, error);
   }
 };

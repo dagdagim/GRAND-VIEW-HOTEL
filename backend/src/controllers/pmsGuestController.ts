@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { Guest, Reservation, Stay, Folio } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
+import { searchRegex, sendError } from '../utils/http.js';
 
 export const listGuests = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -12,15 +13,17 @@ export const listGuests = async (req: AuthenticatedRequest, res: Response): Prom
     }
 
     if (search) {
-      const regex = new RegExp(search as string, 'i');
-      filter.$or = [
-        { firstName: regex },
-        { lastName: regex },
-        { email: regex },
-        { phone: regex },
-        { nationality: regex },
-        { idNumber: regex }
-      ];
+      // Every word must match something, so "Dawit Tadesse" finds the full name
+      filter.$and = String(search).trim().split(/\s+/).slice(0, 4).map(searchRegex).map((word) => ({
+        $or: [
+          { firstName: word },
+          { lastName: word },
+          { email: word },
+          { phone: word },
+          { nationality: word },
+          { idNumber: word }
+        ]
+      }));
     }
 
     const total = await Guest.countDocuments(filter);
@@ -30,8 +33,8 @@ export const listGuests = async (req: AuthenticatedRequest, res: Response): Prom
       .limit(Number(limit));
 
     res.json({ total, page: Number(page), guests });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -57,8 +60,8 @@ export const getGuestProfile = async (req: AuthenticatedRequest, res: Response):
     const folios = await Folio.find({ guest: id }).sort({ createdAt: -1 });
 
     res.json({ guest, reservations, stays, folios });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -76,8 +79,8 @@ export const updateGuest = async (req: AuthenticatedRequest, res: Response): Pro
     await logAuditAction(req, 'UPDATE_GUEST', 'Guest', guest._id.toString(), `Updated guest profile for ${guest.fullName}`);
 
     res.json({ message: 'Guest updated successfully', guest });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -90,7 +93,7 @@ export const createGuest = async (req: AuthenticatedRequest, res: Response): Pro
     await logAuditAction(req, 'CREATE_GUEST', 'Guest', guest._id.toString(), `Created guest ${guest.fullName}`);
 
     res.status(201).json({ message: 'Guest created successfully', guest });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };

@@ -12,6 +12,84 @@
   h1, h2, h3, .font-display {
     font-family: 'Playfair Display', Georgia, serif;
   }
+
+  /* Playfair Display defaults to old-style figures, which look uneven in prices and room numbers. */
+  h1, h2, h3, .font-display, .font-serif {
+    font-variant-numeric: lining-nums;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One visible keyboard focus style everywhere */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #b38728;
+    outline-offset: 2px;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* 16px stops iOS Safari from zooming the page when a field gets focus */
+  @media (max-width: 640px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Guest website: see DESIGN.md */
+@layer components {
+  .site {
+    @apply bg-white font-body text-ink;
+  }
+  .site :is(h1, h2, h3) {
+    @apply font-display font-normal;
+    text-wrap: balance;
+  }
+  .site p {
+    text-wrap: pretty;
+  }
+  .site :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline-color: #24423a;
+  }
+  .btn {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] bg-pine px-6 py-3 text-base font-medium text-white transition-colors hover:bg-pine-dark disabled:opacity-60;
+  }
+  .btn-line {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] border border-pine bg-white px-6 py-3 text-base font-medium text-pine transition-colors hover:bg-mist;
+  }
+  .site-input {
+    @apply block min-h-[48px] w-full rounded-[3px] border border-line bg-white px-3 py-2 text-base text-ink transition-colors hover:border-moss focus:border-pine;
+  }
+  .link {
+    @apply font-medium text-pine underline decoration-lamp decoration-2 underline-offset-[6px] transition-colors hover:decoration-pine;
+  }
+  /* The woven border (tilet) of a netela */
+  .tilet {
+    height: 28px;
+    background: #162c26 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cpath fill='%23e8b454' d='M28 1l13 13-13 13L15 14z'/%3E%3Cpath fill='%238f2f38' d='M28 6l8 8-8 8-8-8z'/%3E%3Cpath fill='%23f3f1ec' d='M28 11l3 3-3 3-3-3zM0 7l7 7-7 7zM56 7l-7 7 7 7z'/%3E%3C/svg%3E") repeat-x center;
+  }
+}
+
+@layer utilities {
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Custom subtle scrollbars for operational data tables & tape chart */
@@ -33,16 +111,34 @@
   background: #94a3b8;
 }
 
-/* Print styling for official Invoices and Vouchers */
+/* Printing: when a page has a .print-area (invoice, room card), only that is printed */
 @media print {
   body {
     background: #ffffff !important;
-    color: #000000 !important;
   }
   .no-print {
     display: none !important;
   }
   .print-only {
     display: block !important;
+  }
+  body:has(.print-area) *:not(:has(.print-area), .print-area, .print-area *) {
+    display: none !important;
+  }
+  *:has(.print-area) {
+    position: static !important;
+    display: block !important;
+    max-height: none !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+  .print-area {
+    border: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

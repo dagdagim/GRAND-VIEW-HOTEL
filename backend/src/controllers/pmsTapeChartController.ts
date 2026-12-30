@@ -1,32 +1,32 @@
 import { Response } from 'express';
 import { Room, Reservation } from '../models/index.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
+import { holdsRoom, syncReservedRooms } from '../services/roomService.js';
+import { addDays, dayKey, hotelDay, parseStayDate } from '../utils/hotelTime.js';
+import { sendError } from '../utils/http.js';
 
 export const getTapeChartData = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { startDate: startStr, days = 14 } = req.query;
 
-    const startDate = startStr ? new Date(startStr as string) : new Date();
-    startDate.setHours(0, 0, 0, 0);
+    const startDate = parseStayDate(startStr) || hotelDay();
+    const numDays = Math.min(60, Math.max(7, Number(days) || 14));
+    const endDate = addDays(startDate, numDays);
+    await syncReservedRooms();
 
-    const numDays = Math.min(60, Math.max(7, Number(days)));
-    const endDate = new Date(startDate);
-    endDate.setDate(endDate.getDate() + numDays);
-    endDate.setHours(23, 59, 59, 999);
-
-    // Generate date columns
-    const dateHeaders = [];
-    const curr = new Date(startDate);
-    for (let i = 0; i < numDays; i++) {
-      dateHeaders.push({
-        dateStr: curr.toISOString().split('T')[0],
-        dayName: curr.toLocaleDateString('en-US', { weekday: 'short' }),
-        dayNum: curr.getDate(),
-        monthName: curr.toLocaleDateString('en-US', { month: 'short' }),
-        isWeekend: curr.getDay() === 0 || curr.getDay() === 6
-      });
-      curr.setDate(curr.getDate() + 1);
-    }
+    const today = dayKey(hotelDay());
+    const dateHeaders = Array.from({ length: numDays }, (_, index) => {
+      const day = addDays(startDate, index);
+      const part = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
+      return {
+        dateStr: dayKey(day),
+        dayName: part({ weekday: 'short' }),
+        dayNum: day.getUTCDate(),
+        monthName: part({ month: 'short' }),
+        isWeekend: day.getUTCDay() === 0 || day.getUTCDay() === 6,
+        isToday: dayKey(day) === today
+      };
+    });
 
     // Fetch all active rooms
     const rooms = await Room.find({ isActive: true })
@@ -37,7 +37,8 @@ export const getTapeChartData = async (req: AuthenticatedRequest, res: Response)
     const reservations = await Reservation.find({
       status: { $in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
       checkInDate: { $lt: endDate },
-      checkOutDate: { $gt: startDate }
+      checkOutDate: { $gt: startDate },
+      ...holdsRoom()
     })
       .populate('guest')
       .populate('roomType');
@@ -46,19 +47,17 @@ export const getTapeChartData = async (req: AuthenticatedRequest, res: Response)
     const reservationsByRoom: Record<string, any[]> = {};
     const unassignedReservations: any[] = [];
 
-    for (const res of reservations) {
-      if (res.assignedRoom) {
-        const rId = res.assignedRoom.toString();
-        if (!reservationsByRoom[rId]) reservationsByRoom[rId] = [];
-        reservationsByRoom[rId].push(res);
+    for (const reservation of reservations) {
+      if (reservation.assignedRoom) {
+        (reservationsByRoom[String(reservation.assignedRoom)] ||= []).push(reservation);
       } else {
-        unassignedReservations.push(res);
+        unassignedReservations.push(reservation);
       }
     }
 
     res.json({
-      startDate: startDate.toISOString().split('T')[0],
-      endDate: endDate.toISOString().split('T')[0],
+      startDate: dayKey(startDate),
+      endDate: dayKey(endDate),
       days: numDays,
       dateHeaders,
       rooms: rooms.map(room => ({
@@ -72,7 +71,7 @@ export const getTapeChartData = async (req: AuthenticatedRequest, res: Response)
       })),
       unassignedReservations
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };

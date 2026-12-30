@@ -23,22 +23,15 @@ guestClient.interceptors.request.use((config) => {
   return config;
 });
 
-// Automatically handle checkout or expired sessions: wipe token and dispatch checkout event
+// When the stay has ended or the passcode is no longer valid, forget the session and tell the page
 guestClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    const isLoginEndpoint = error.config?.url?.includes('/guest-portal/login');
-    if (!isLoginEndpoint && error.response && (error.response.status === 401 || error.response.status === 403)) {
+    const isLogin = error.config?.url?.includes('/guest-portal/login');
+    if (!isLogin && error.response?.status === 401) {
       localStorage.removeItem('guest_portal_token');
-      window.dispatchEvent(
-        new CustomEvent('guest_checkout_detected', {
-          detail: {
-            message:
-              error.response?.data?.error ||
-              'Your stay has concluded and you have been checked out. Thank you for staying with Grand View Hotel.'
-          }
-        })
-      );
+      const { error: message, checkedOut } = error.response.data || {};
+      window.dispatchEvent(new CustomEvent('guest_session_ended', { detail: { message, checkedOut: !!checkedOut } }));
     }
     return Promise.reject(error);
   }

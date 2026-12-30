@@ -1,64 +1,85 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CurrencyProvider } from './context/CurrencyContext';
-
-// Public Pages
-import { HomePage } from './pages/public/HomePage';
-import { RoomsPage } from './pages/public/RoomsPage';
-import { BookingPage } from './pages/public/BookingPage';
-import { BookingConfirmationPage } from './pages/public/BookingConfirmationPage';
-import { AmenitiesPage } from './pages/public/AmenitiesPage';
-import { OffersPage } from './pages/public/OffersPage';
-import { AboutPage } from './pages/public/AboutPage';
-import { ContactPage } from './pages/public/ContactPage';
-import { GuestRoomPortalPage } from './pages/public/GuestRoomPortalPage';
-
-// PMS Layout & Pages
+import { FeedbackHost } from './components/common/Feedback';
+import { PublicLayout } from './components/common/PublicLayout';
+import { LoadingCards } from './components/common/PageStates';
 import { PmsLayout } from './components/common/PmsLayout';
-import { PmsLoginPage } from './pages/pms/PmsLoginPage';
-import { PmsDashboardPage } from './pages/pms/PmsDashboardPage';
-import { PmsFrontDeskPage } from './pages/pms/PmsFrontDeskPage';
-import { PmsReservationsPage } from './pages/pms/PmsReservationsPage';
-import { PmsTapeChartPage } from './pages/pms/PmsTapeChartPage';
-import { PmsRoomsPage } from './pages/pms/PmsRoomsPage';
-import { PmsGuestsPage } from './pages/pms/PmsGuestsPage';
-import { PmsHousekeepingPage } from './pages/pms/PmsHousekeepingPage';
-import { PmsMaintenancePage } from './pages/pms/PmsMaintenancePage';
-import { PmsRestaurantPage } from './pages/pms/PmsRestaurantPage';
-import { PmsBillingPage } from './pages/pms/PmsBillingPage';
-import { PmsReportsPage } from './pages/pms/PmsReportsPage';
-import { PmsStaffPage } from './pages/pms/PmsStaffPage';
-import { PmsSettingsPage } from './pages/pms/PmsSettingsPage';
-import { PmsAuditLogsPage } from './pages/pms/PmsAuditLogsPage';
+import { canOpen } from './lib/access';
 
-// Protected Route Component for PMS
-const ProtectedPmsRoute: React.FC<{ children: React.ReactNode; allowedRoles?: string[] }> = ({ 
-  children, 
-  allowedRoles 
-}) => {
+// Every page is loaded when it is first opened, so guests do not download the staff system.
+const HomePage = lazy(() => import('./pages/public/HomePage').then((m) => ({ default: m.HomePage })));
+const RoomsPage = lazy(() => import('./pages/public/RoomsPage').then((m) => ({ default: m.RoomsPage })));
+const BookingPage = lazy(() => import('./pages/public/BookingPage').then((m) => ({ default: m.BookingPage })));
+const BookingConfirmationPage = lazy(() => import('./pages/public/BookingConfirmationPage').then((m) => ({ default: m.BookingConfirmationPage })));
+const AmenitiesPage = lazy(() => import('./pages/public/AmenitiesPage').then((m) => ({ default: m.AmenitiesPage })));
+const OffersPage = lazy(() => import('./pages/public/OffersPage').then((m) => ({ default: m.OffersPage })));
+const AboutPage = lazy(() => import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
+const ContactPage = lazy(() => import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage })));
+const GuestRoomPortalPage = lazy(() => import('./pages/public/GuestRoomPortalPage').then((m) => ({ default: m.GuestRoomPortalPage })));
+
+const PmsLoginPage = lazy(() => import('./pages/pms/PmsLoginPage').then((m) => ({ default: m.PmsLoginPage })));
+const PmsDashboardPage = lazy(() => import('./pages/pms/PmsDashboardPage').then((m) => ({ default: m.PmsDashboardPage })));
+const PmsFrontDeskPage = lazy(() => import('./pages/pms/PmsFrontDeskPage').then((m) => ({ default: m.PmsFrontDeskPage })));
+const PmsReservationsPage = lazy(() => import('./pages/pms/PmsReservationsPage').then((m) => ({ default: m.PmsReservationsPage })));
+const PmsTapeChartPage = lazy(() => import('./pages/pms/PmsTapeChartPage').then((m) => ({ default: m.PmsTapeChartPage })));
+const PmsRoomsPage = lazy(() => import('./pages/pms/PmsRoomsPage').then((m) => ({ default: m.PmsRoomsPage })));
+const PmsGuestsPage = lazy(() => import('./pages/pms/PmsGuestsPage').then((m) => ({ default: m.PmsGuestsPage })));
+const PmsHousekeepingPage = lazy(() => import('./pages/pms/PmsHousekeepingPage').then((m) => ({ default: m.PmsHousekeepingPage })));
+const PmsMaintenancePage = lazy(() => import('./pages/pms/PmsMaintenancePage').then((m) => ({ default: m.PmsMaintenancePage })));
+const PmsRestaurantPage = lazy(() => import('./pages/pms/PmsRestaurantPage').then((m) => ({ default: m.PmsRestaurantPage })));
+const PmsBillingPage = lazy(() => import('./pages/pms/PmsBillingPage').then((m) => ({ default: m.PmsBillingPage })));
+const PmsReportsPage = lazy(() => import('./pages/pms/PmsReportsPage').then((m) => ({ default: m.PmsReportsPage })));
+const PmsStaffPage = lazy(() => import('./pages/pms/PmsStaffPage').then((m) => ({ default: m.PmsStaffPage })));
+const PmsSettingsPage = lazy(() => import('./pages/pms/PmsSettingsPage').then((m) => ({ default: m.PmsSettingsPage })));
+const PmsAuditLogsPage = lazy(() => import('./pages/pms/PmsAuditLogsPage').then((m) => ({ default: m.PmsAuditLogsPage })));
+
+const FullScreenLoader: React.FC<{ label: string }> = ({ label }) => (
+  <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-3 bg-stone-50">
+    <div className="h-9 w-9 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+    <span className="text-sm text-stone-600">{label}</span>
+  </div>
+);
+
+/** Start each page at the top, or at the section named in the link. */
+const ScrollManager: React.FC = () => {
+  const { pathname, hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    // The section may still be loading, so look for it for a short while.
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const target = document.getElementById(hash.slice(1));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (target || ++tries > 20) window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [pathname, hash]);
+
+  return null;
+};
+
+/** Staff pages: signed-in users only, and only the pages their role may open. */
+const PmsShell: React.FC = () => {
   const { user, isLoading } = useAuth();
+  const { pathname } = useLocation();
 
-  if (isLoading) {
-    return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-900 text-gold-400">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-2 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
-          <span className="font-serif text-sm tracking-wider text-slate-300">Authenticating Operator Session...</span>
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <FullScreenLoader label="Checking your session…" />;
+  if (!user) return <Navigate to="/pms/login" replace />;
+  if (!canOpen(pathname, user.role)) return <Navigate to="/pms/dashboard" replace />;
 
-  if (!user) {
-    return <Navigate to="/pms/login" replace />;
-  }
-
-  if (allowedRoles && user.role && !allowedRoles.includes(user.role)) {
-    return <Navigate to="/pms/dashboard" replace />;
-  }
-
-  return <PmsLayout>{children}</PmsLayout>;
+  return (
+    <PmsLayout>
+      <Suspense fallback={<LoadingCards />}>
+        <Outlet />
+      </Suspense>
+    </PmsLayout>
+  );
 };
 
 export const App: React.FC = () => {
@@ -66,145 +87,49 @@ export const App: React.FC = () => {
     <BrowserRouter>
       <CurrencyProvider>
         <AuthProvider>
-          <Routes>
-            {/* PUBLIC ONLINE WEBSITE & BOOKING ENGINE */}
-            <Route path="/" element={<HomePage />} />
-            <Route path="/rooms" element={<RoomsPage />} />
-            <Route path="/booking" element={<BookingPage />} />
-            <Route path="/booking/confirmation/:bookingNumber" element={<BookingConfirmationPage />} />
-            <Route path="/amenities" element={<AmenitiesPage />} />
-            <Route path="/offers" element={<OffersPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/contact" element={<ContactPage />} />
+          <ScrollManager />
+          <FeedbackHost />
+          <Suspense fallback={<FullScreenLoader label="Loading…" />}>
+            <Routes>
+              {/* Public website and online booking */}
+              <Route element={<PublicLayout />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/rooms" element={<RoomsPage />} />
+                <Route path="/booking" element={<BookingPage />} />
+                <Route path="/booking/confirmation/:bookingNumber" element={<BookingConfirmationPage />} />
+                <Route path="/amenities" element={<AmenitiesPage />} />
+                <Route path="/offers" element={<OffersPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+              </Route>
 
-            {/* IN-ROOM SMART GUEST PORTAL (QR CODE & OTP ACCESS) */}
-            <Route path="/room/:roomNumber" element={<GuestRoomPortalPage />} />
-            <Route path="/room-portal" element={<GuestRoomPortalPage />} />
+              {/* In-room guest portal (QR code and passcode) */}
+              <Route path="/room/:roomNumber" element={<GuestRoomPortalPage />} />
+              <Route path="/room-portal" element={<GuestRoomPortalPage />} />
 
-            {/* PMS AUTHENTICATION */}
-            <Route path="/pms/login" element={<PmsLoginPage />} />
+              {/* Staff system */}
+              <Route path="/pms/login" element={<PmsLoginPage />} />
+              <Route path="/pms" element={<Navigate to="/pms/dashboard" replace />} />
+              <Route element={<PmsShell />}>
+                <Route path="/pms/dashboard" element={<PmsDashboardPage />} />
+                <Route path="/pms/front-desk" element={<PmsFrontDeskPage />} />
+                <Route path="/pms/reservations" element={<PmsReservationsPage />} />
+                <Route path="/pms/calendar" element={<PmsTapeChartPage />} />
+                <Route path="/pms/rooms" element={<PmsRoomsPage />} />
+                <Route path="/pms/guests" element={<PmsGuestsPage />} />
+                <Route path="/pms/housekeeping" element={<PmsHousekeepingPage />} />
+                <Route path="/pms/maintenance" element={<PmsMaintenancePage />} />
+                <Route path="/pms/restaurant" element={<PmsRestaurantPage />} />
+                <Route path="/pms/billing" element={<PmsBillingPage />} />
+                <Route path="/pms/reports" element={<PmsReportsPage />} />
+                <Route path="/pms/staff" element={<PmsStaffPage />} />
+                <Route path="/pms/settings" element={<PmsSettingsPage />} />
+                <Route path="/pms/audit-logs" element={<PmsAuditLogsPage />} />
+              </Route>
 
-            {/* PMS PROTECTED OPERATIONAL WORKSPACES */}
-            <Route
-              path="/pms"
-              element={<Navigate to="/pms/dashboard" replace />}
-            />
-            <Route
-              path="/pms/dashboard"
-              element={
-                <ProtectedPmsRoute>
-                  <PmsDashboardPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/front-desk"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'RECEPTIONIST']}>
-                  <PmsFrontDeskPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/reservations"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'RECEPTIONIST', 'ACCOUNTANT']}>
-                  <PmsReservationsPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/calendar"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'RECEPTIONIST']}>
-                  <PmsTapeChartPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/rooms"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'RECEPTIONIST', 'HOUSEKEEPING', 'MAINTENANCE']}>
-                  <PmsRoomsPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/guests"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'RECEPTIONIST']}>
-                  <PmsGuestsPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/housekeeping"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'HOUSEKEEPING', 'RECEPTIONIST']}>
-                  <PmsHousekeepingPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/maintenance"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'MAINTENANCE', 'HOUSEKEEPING', 'RECEPTIONIST']}>
-                  <PmsMaintenancePage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/restaurant"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'RESTAURANT_STAFF']}>
-                  <PmsRestaurantPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/billing"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT', 'RECEPTIONIST']}>
-                  <PmsBillingPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/reports"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT']}>
-                  <PmsReportsPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/staff"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER']}>
-                  <PmsStaffPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/settings"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER']}>
-                  <PmsSettingsPage />
-                </ProtectedPmsRoute>
-              }
-            />
-            <Route
-              path="/pms/audit-logs"
-              element={
-                <ProtectedPmsRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_MANAGER']}>
-                  <PmsAuditLogsPage />
-                </ProtectedPmsRoute>
-              }
-            />
-
-            {/* FALLBACK REDIRECT */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </AuthProvider>
       </CurrencyProvider>
     </BrowserRouter>

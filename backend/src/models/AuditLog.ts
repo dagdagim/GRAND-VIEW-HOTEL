@@ -35,7 +35,8 @@ export type NotificationType =
   | 'ROOM_READY'
   | 'MAINTENANCE_ALERT'
   | 'ROOM_CHARGED'
-  | 'GUEST_DAY_FINISHED';
+  | 'GUEST_DAY_FINISHED'
+  | 'GUEST_MESSAGE';
 
 export interface INotification extends Document {
   title: string;
@@ -63,7 +64,8 @@ const NotificationSchema = new Schema<INotification>(
         'ROOM_READY',
         'MAINTENANCE_ALERT',
         'ROOM_CHARGED',
-        'GUEST_DAY_FINISHED'
+        'GUEST_DAY_FINISHED',
+        'GUEST_MESSAGE'
       ],
       required: true
     },

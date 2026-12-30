@@ -5,11 +5,25 @@ import {
   RestaurantTable, 
   RestaurantOrder, 
   Room, 
-  Stay, 
-  Folio 
+  Stay
 } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { FolioService } from '../services/folioService.js';
+import { newCode } from '../utils/codes.js';
+import { HttpError, sendError } from '../utils/http.js';
+import { getRates, priceOf } from '../utils/pricing.js';
+
+const ORDER_STATUSES = ['NEW', 'PREPARING', 'READY', 'SERVED', 'PAID', 'CANCELLED'];
+const PAYMENT_METHODS = ['CASH', 'CREDIT_CARD', 'TELEBIRR', 'BANK_TRANSFER'];
+
+const freeTable = async (order: { _id: unknown; table?: unknown }): Promise<void> => {
+  if (!order.table) return;
+  // Only when this order still holds the table: new guests may already be sitting there
+  await RestaurantTable.updateOne(
+    { _id: order.table, currentOrder: order._id },
+    { $set: { status: 'AVAILABLE' }, $unset: { currentOrder: 1 } }
+  );
+};
 
 export const getMenuCatalog = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -18,8 +32,8 @@ export const getMenuCatalog = async (req: AuthenticatedRequest, res: Response): 
     const tables = await RestaurantTable.find().sort({ tableNumber: 1 });
 
     res.json({ categories, items, tables });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -38,206 +52,173 @@ export const listOrders = async (req: AuthenticatedRequest, res: Response): Prom
       .limit(100);
 
     res.json({ orders });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
+};
+
+/** Rooms with a guest in house, for "charge to room". */
+export const listInHouseRooms = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const stays = await Stay.find({ status: 'IN_HOUSE' }).populate('room', 'roomNumber').populate('guest', 'firstName lastName');
+    const rooms = stays
+      .filter((stay) => stay.room && stay.folio)
+      .map((stay) => ({ roomNumber: (stay.room as any).roomNumber, guestName: (stay.guest as any)?.fullName }))
+      .sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
+    res.json({ rooms });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+/** Put an order on the bill of the guest staying in a room. */
+const chargeToRoom = async (order: any, roomNumber: string, staffId: any): Promise<string> => {
+  const { stay } = await FolioService.chargeRoomByRoomNumber(roomNumber, {
+    category: order.orderType === 'ROOM_SERVICE' ? 'ROOM_SERVICE' : 'RESTAURANT',
+    description: `Restaurant ${order.orderNumber}: ${order.items.map((item: any) => `${item.quantity}x ${item.name}`).join(', ')}`,
+    amount: order.subtotal, // tax and service are added when the charge is posted
+    referenceId: order.orderNumber,
+    postedBy: staffId
+  });
+  order.set({
+    chargedToRoom: true,
+    room: stay.room,
+    stay: stay._id,
+    guest: stay.guest._id,
+    folio: stay.folio,
+    paymentMethod: 'ROOM_CHARGE'
+  });
+  await order.save();
+  return stay.guest.fullName;
 };
 
 export const createOrder = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { tableId, orderType = 'DINE_IN', items, notes } = req.body;
+    const { tableId, orderType = 'DINE_IN', items, notes, chargeRoomNumber } = req.body;
+    if (!Array.isArray(items) || !items.length) throw new HttpError(400, 'Please add at least one item to the order.');
+    if (orderType === 'ROOM_SERVICE' && !chargeRoomNumber) throw new HttpError(400, 'Please choose the room for room service.');
 
-    if (!items || !items.length) {
-      res.status(400).json({ error: 'Order must contain at least one item.' });
-      return;
-    }
-
-    let subtotal = 0;
-    const processedItems = [];
-
+    const lines = [];
     for (const line of items) {
       const menuItem = await MenuItem.findById(line.menuItemId);
-      if (!menuItem) continue;
-
-      const quantity = Math.max(1, parseInt(line.quantity) || 1);
-      const lineSubtotal = Math.round(menuItem.price * quantity * 100) / 100;
-      subtotal += lineSubtotal;
-
-      processedItems.push({
+      if (!menuItem || !menuItem.isAvailable) {
+        throw new HttpError(400, `${menuItem?.name || 'An item in this order'} is no longer on the menu. Please remove it.`);
+      }
+      const quantity = Math.min(99, Math.max(1, parseInt(line.quantity) || 1));
+      lines.push({
         menuItem: menuItem._id,
         name: menuItem.name,
         quantity,
         unitPrice: menuItem.price,
-        subtotal: lineSubtotal,
+        subtotal: Math.round(menuItem.price * quantity * 100) / 100,
         specialInstructions: line.specialInstructions,
         preparationTimeMinutes: menuItem.preparationTimeMinutes || 20
       });
     }
-
-    const tax = Math.round(subtotal * 0.15 * 100) / 100;
-    const serviceCharge = Math.round(subtotal * 0.10 * 100) / 100;
-    const total = Math.round((subtotal + tax + serviceCharge) * 100) / 100;
-
-    const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
-    const maxFoodPrepTime = Math.max(...processedItems.map(i => i.preparationTimeMinutes || 20), 15);
+    const price = priceOf(lines.reduce((sum, line) => sum + line.subtotal, 0), await getRates());
+    const prepMinutes = Math.max(...lines.map((line) => line.preparationTimeMinutes), 15);
 
     const order = new RestaurantOrder({
-      orderNumber,
-      table: tableId || undefined,
+      orderNumber: newCode('ORD'),
+      table: orderType === 'DINE_IN' && tableId ? tableId : undefined,
       orderType,
-      items: processedItems,
-      subtotal,
-      tax,
-      serviceCharge,
-      total,
+      items: lines,
+      ...price,
       status: 'NEW',
       serverStaff: req.user?._id,
       notes,
-      estimatedReadyMinutes: maxFoodPrepTime,
-      estimatedReadyAt: new Date(Date.now() + maxFoodPrepTime * 60 * 1000)
+      estimatedReadyMinutes: prepMinutes,
+      estimatedReadyAt: new Date(Date.now() + prepMinutes * 60 * 1000)
     });
 
-    await order.save();
-
-    if (tableId) {
-      await RestaurantTable.findByIdAndUpdate(tableId, {
-        status: 'OCCUPIED',
-        currentOrder: order._id
-      });
+    // Charge first: if the room has no guest, no order is left behind in the kitchen
+    const guestName = chargeRoomNumber ? await chargeToRoom(order, String(chargeRoomNumber), req.user?._id) : '';
+    if (!chargeRoomNumber) await order.save();
+    if (order.table) {
+      await RestaurantTable.updateOne({ _id: order.table }, { status: 'OCCUPIED', currentOrder: order._id });
     }
 
-    await logAuditAction(req, 'CREATE_RESTAURANT_ORDER', 'RestaurantOrder', order._id.toString(), `Created order #${orderNumber} for ETB ${total}`);
-
-    res.status(201).json({ message: 'Order created', order });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(
+      req,
+      'CREATE_RESTAURANT_ORDER',
+      'RestaurantOrder',
+      String(order._id),
+      `Order ${order.orderNumber} for ETB ${order.total}${chargeRoomNumber ? `, charged to Room ${chargeRoomNumber}` : ''}`
+    );
+    res.status(201).json({
+      message: chargeRoomNumber
+        ? `Order ${order.orderNumber} was sent to the kitchen and charged to Room ${chargeRoomNumber} (${guestName}).`
+        : `Order ${order.orderNumber} was sent to the kitchen.`,
+      order
+    });
+  } catch (error) {
+    sendError(res, error);
   }
+};
+
+/** Move an order to a new status, with everything that must follow from it. */
+const applyOrderStatus = async (order: any, status: string, paymentMethod?: string): Promise<void> => {
+  if (!ORDER_STATUSES.includes(status)) throw new HttpError(400, 'Unknown order status.');
+  if (order.status === 'PAID' || order.status === 'CANCELLED') {
+    throw new HttpError(400, `Order ${order.orderNumber} is already ${order.status.toLowerCase()}.`);
+  }
+
+  if (status === 'CANCELLED' && order.chargedToRoom) {
+    const stay = await Stay.findOne({ _id: order.stay, status: 'IN_HOUSE' });
+    if (!stay) throw new HttpError(400, 'The guest has checked out, so this order can no longer be cancelled.');
+    // A minus line keeps the history of the bill readable
+    await FolioService.addCharge(order.folio, {
+      category: order.orderType === 'ROOM_SERVICE' ? 'ROOM_SERVICE' : 'RESTAURANT',
+      description: `Cancelled order ${order.orderNumber}`,
+      quantity: 1,
+      unitPrice: -order.subtotal,
+      referenceId: order.orderNumber
+    });
+  }
+  if (status === 'PAID') {
+    if (!order.chargedToRoom && !PAYMENT_METHODS.includes(paymentMethod || '')) {
+      throw new HttpError(400, 'Please choose how the guest paid.');
+    }
+    order.paidAt = new Date();
+    if (!order.chargedToRoom) order.paymentMethod = paymentMethod;
+  }
+
+  order.status = status;
+  await order.save();
+  if (status === 'PAID' || status === 'CANCELLED' || (status === 'SERVED' && order.chargedToRoom)) await freeTable(order);
 };
 
 export const updateOrderStatus = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const { status, paymentMethod } = req.body;
+    const order = await RestaurantOrder.findById(req.params.id);
+    if (!order) throw new HttpError(404, 'Order not found.');
+    await applyOrderStatus(order, req.body.status, req.body.paymentMethod);
 
-    const order = await RestaurantOrder.findById(id);
-    if (!order) {
-      res.status(404).json({ error: 'Order not found' });
-      return;
-    }
-
-    order.status = status;
-    if (status === 'PAID') {
-      order.paidAt = new Date();
-      if (paymentMethod) order.paymentMethod = paymentMethod;
-
-      if (order.table) {
-        await RestaurantTable.findByIdAndUpdate(order.table, {
-          status: 'AVAILABLE',
-          currentOrder: undefined
-        });
-      }
-    }
-
-    await order.save();
-
-    await logAuditAction(req, 'UPDATE_ORDER_STATUS', 'RestaurantOrder', order._id.toString(), `Changed status of order #${order.orderNumber} to ${status}`);
-
-    res.json({ message: 'Order status updated', order });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(req, 'UPDATE_ORDER_STATUS', 'RestaurantOrder', String(order._id), `Order ${order.orderNumber}: ${order.status}`);
+    res.json({ message: `Order ${order.orderNumber} is ${order.status.toLowerCase()}.`, order });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
-/**
- * CRITICAL FEATURE: Charge restaurant order directly to a guest room folio
- */
 export const chargeOrderToRoom = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params; // Order ID
-    const { roomNumber } = req.body;
-
-    if (!roomNumber) {
-      res.status(400).json({ error: 'Room number is required to charge to room.' });
-      return;
+    const roomNumber = String(req.body.roomNumber || '').trim();
+    if (!roomNumber) throw new HttpError(400, 'Please choose the room.');
+    const order = await RestaurantOrder.findById(req.params.id);
+    if (!order) throw new HttpError(404, 'Order not found.');
+    if (order.chargedToRoom) throw new HttpError(400, 'This order is already on a room bill.');
+    if (order.status === 'PAID' || order.status === 'CANCELLED') {
+      throw new HttpError(400, `This order is already ${order.status.toLowerCase()}.`);
     }
 
-    const order = await RestaurantOrder.findById(id);
-    if (!order) {
-      res.status(404).json({ error: 'Order not found' });
-      return;
-    }
+    const guestName = await chargeToRoom(order, roomNumber, req.user?._id);
+    if (order.status === 'SERVED') await freeTable(order);
 
-    if (order.chargedToRoom) {
-      res.status(400).json({ error: 'This order has already been charged to a room.' });
-      return;
-    }
-
-    // Find the room and the checked-in stay
-    const room = await Room.findOne({ roomNumber: roomNumber.trim(), isActive: true });
-    if (!room) {
-      res.status(404).json({ error: `Room ${roomNumber} not found.` });
-      return;
-    }
-
-    const stay = await Stay.findOne({ room: room._id, status: 'IN_HOUSE' })
-      .populate('guest')
-      .populate('folio');
-
-    if (!stay || !stay.folio) {
-      res.status(400).json({ 
-        error: `Room ${roomNumber} does not have an active checked-in guest stay.` 
-      });
-      return;
-    }
-
-    // Post charge directly into Guest Folio
-    const category = order.orderType === 'ROOM_SERVICE' ? 'ROOM_SERVICE' : 'RESTAURANT';
-    const description = `Restaurant Charge (${order.orderNumber}): ${order.items.map(i => `${i.quantity}x ${i.name}`).join(', ')}`;
-
-    const updatedFolio = await FolioService.addCharge((stay.folio as any)._id, {
-      category,
-      description,
-      quantity: 1,
-      unitPrice: order.subtotal, // Subtotal; addCharge will apply standard taxes & service charge
-      referenceId: order.orderNumber,
-      postedBy: req.user?._id
-    });
-
-    // Update the restaurant order
-    order.chargedToRoom = true;
-    order.room = room._id;
-    order.stay = stay._id;
-    order.guest = stay.guest._id;
-    order.folio = (stay.folio as any)._id;
-    order.status = 'PAID';
-    order.paymentMethod = 'ROOM_CHARGE';
-    order.paidAt = new Date();
-    await order.save();
-
-    // Release table if occupied
-    if (order.table) {
-      await RestaurantTable.findByIdAndUpdate(order.table, {
-        status: 'AVAILABLE',
-        currentOrder: undefined
-      });
-    }
-
-    await logAuditAction(
-      req, 
-      'CHARGE_ORDER_TO_ROOM', 
-      'RestaurantOrder', 
-      order._id.toString(), 
-      `Charged restaurant order #${order.orderNumber} (ETB ${order.total}) to Room ${room.roomNumber} (Guest: ${(stay.guest as any)?.fullName})`
-    );
-
-    res.json({
-      message: `Successfully charged order #${order.orderNumber} (ETB ${order.total}) to Room ${room.roomNumber}!`,
-      order,
-      folio: updatedFolio,
-      guestName: (stay.guest as any)?.fullName
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(req, 'CHARGE_ORDER_TO_ROOM', 'RestaurantOrder', String(order._id), `Order ${order.orderNumber} (ETB ${order.total}) charged to Room ${roomNumber}`);
+    res.json({ message: `Order ${order.orderNumber} was charged to Room ${roomNumber} (${guestName}).`, order });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -279,7 +260,10 @@ export const setOrderTimer = async (req: AuthenticatedRequest, res: Response): P
     order.estimatedReadyMinutes = prepMinutes;
     order.estimatedReadyAt = new Date(Date.now() + prepMinutes * 60 * 1000);
 
-    if (status) {
+    if (order.status === 'PAID' || order.status === 'CANCELLED') {
+      throw new HttpError(400, `This order is already ${order.status.toLowerCase()}.`);
+    }
+    if (['PREPARING', 'READY'].includes(status)) {
       order.status = status;
     } else if (order.status === 'NEW') {
       order.status = 'PREPARING';
@@ -297,11 +281,11 @@ export const setOrderTimer = async (req: AuthenticatedRequest, res: Response): P
 
     res.json({
       status: 'success',
-      message: `Timer set: Ready in ${prepMinutes} minutes (${order.estimatedReadyAt.toLocaleTimeString()})`,
+      message: `The guest now sees: ready in ${prepMinutes} minutes.`,
       order
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
@@ -332,9 +316,7 @@ export const batchUpdateRoomOrders = async (req: AuthenticatedRequest, res: Resp
 
     const updatedOrders = [];
     for (const order of orders) {
-      if (status) {
-        order.status = status;
-      }
+      if (status) await applyOrderStatus(order, status, req.body.paymentMethod);
       if (minutes) {
         const prepMin = Number(minutes);
         order.estimatedReadyMinutes = prepMin;
@@ -357,7 +339,7 @@ export const batchUpdateRoomOrders = async (req: AuthenticatedRequest, res: Resp
       message: `Updated ${updatedOrders.length} orders for Room ${roomNumber}`,
       orders: updatedOrders
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };

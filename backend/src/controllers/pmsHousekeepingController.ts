@@ -1,195 +1,145 @@
 import { Response } from 'express';
-import { HousekeepingTask, Room, User, GuestServiceRequest, Notification } from '../models/index.js';
+import { GuestServiceRequest, HousekeepingTask, Notification, Room, User } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
+import { emptyRoomStatus, syncReservedRooms } from '../services/roomService.js';
+import { newCode } from '../utils/codes.js';
+import { HttpError, sendError } from '../utils/http.js';
+
+const STAGES = ['DIRTY', 'ASSIGNED', 'CLEANING', 'INSPECTED', 'READY'] as const;
+const PRIORITY_ORDER: Record<string, number> = { URGENT: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
 
 export const listHousekeepingTasks = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { stage, priority, roomNumber } = req.query;
+    const { stage, priority } = req.query;
     const filter: any = {};
+    if (stage && stage !== 'ALL') filter.stage = String(stage);
+    // "All" is the work still to do; finished tasks have their own tab
+    else filter.stage = { $ne: 'READY' };
+    if (priority && priority !== 'ALL') filter.priority = String(priority);
 
-    if (stage && stage !== 'ALL') filter.stage = stage;
-    if (priority && priority !== 'ALL') filter.priority = priority;
+    const [tasks, grouped, guestRequests] = await Promise.all([
+      HousekeepingTask.find(filter)
+        .populate('room')
+        .populate('assignedStaff', 'name email role')
+        .populate('inspectedBy', 'name')
+        .sort({ createdAt: -1 })
+        .limit(200),
+      HousekeepingTask.aggregate([{ $group: { _id: '$stage', count: { $sum: 1 } } }]),
+      GuestServiceRequest.find({
+        category: { $in: ['HOUSEKEEPING', 'AMENITIES'] },
+        status: { $in: ['PENDING', 'IN_PROGRESS'] }
+      })
+        .populate('room', 'roomNumber floor status cleanStatus')
+        .populate('assignedStaff', 'name email role')
+        .sort({ createdAt: -1 })
+        .limit(50)
+    ]);
+    tasks.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
 
-    const tasks = await HousekeepingTask.find(filter)
-      .populate('room')
-      .populate('assignedStaff', 'name email role')
-      .populate('inspectedBy', 'name')
-      .sort({ priority: -1, createdAt: -1 });
-
-    // Summary counts for Kanban/Board
-    const counts = {
-      DIRTY: await HousekeepingTask.countDocuments({ stage: 'DIRTY' }),
-      ASSIGNED: await HousekeepingTask.countDocuments({ stage: 'ASSIGNED' }),
-      CLEANING: await HousekeepingTask.countDocuments({ stage: 'CLEANING' }),
-      INSPECTED: await HousekeepingTask.countDocuments({ stage: 'INSPECTED' }),
-      READY: await HousekeepingTask.countDocuments({ stage: 'READY' })
-    };
-
-    // In-room guest requests relevant to Housekeeping
-    const guestRequests = await GuestServiceRequest.find({
-      category: { $in: ['HOUSEKEEPING', 'DAY_FINISHED', 'AMENITIES'] }
-    })
-      .populate('room', 'roomNumber floor status cleanStatus')
-      .populate('assignedStaff', 'name email role')
-      .sort({ createdAt: -1 })
-      .limit(50);
-
+    const counts = Object.fromEntries(STAGES.map((name) => [name, 0]));
+    for (const { _id, count } of grouped) counts[_id] = count;
     res.json({ counts, tasks, guestRequests });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const createHousekeepingTask = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { roomId, taskType, priority = 'MEDIUM', assignedStaffId, notes } = req.body;
-
+    const { roomId, taskType = 'STAYOVER_CLEAN', priority = 'MEDIUM', assignedStaffId, notes } = req.body;
     const room = await Room.findById(roomId);
-    if (!room) {
-      res.status(404).json({ error: 'Room not found' });
-      return;
-    }
+    if (!room) throw new HttpError(404, 'Please choose a room.');
 
-    const taskNumber = `HK-${Date.now().toString().slice(-5)}`;
-    const task = new HousekeepingTask({
-      taskNumber,
+    const task = await HousekeepingTask.create({
+      taskNumber: newCode('HK'),
       room: room._id,
-      taskType: taskType || 'STAYOVER_CLEAN',
+      taskType,
       priority,
       stage: assignedStaffId ? 'ASSIGNED' : 'DIRTY',
-      assignedStaff: assignedStaffId,
+      assignedStaff: assignedStaffId || undefined,
       notes
     });
 
-    await task.save();
-
-    // Mark room cleanStatus
-    room.cleanStatus = 'DIRTY';
-    if (room.status === 'AVAILABLE') {
-      room.status = 'DIRTY';
+    // A turndown is a service in a clean room; every other task means the room needs cleaning
+    if (taskType !== 'TURNDOWN') {
+      room.cleanStatus = 'DIRTY';
+      if (room.status === 'AVAILABLE' || room.status === 'RESERVED') room.status = 'DIRTY';
+      await room.save();
     }
-    await room.save();
 
-    await logAuditAction(req, 'CREATE_HK_TASK', 'HousekeepingTask', task._id.toString(), `Created task #${taskNumber} for Room ${room.roomNumber}`);
-
-    res.status(201).json({ message: 'Housekeeping task created', task });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(req, 'CREATE_HK_TASK', 'HousekeepingTask', String(task._id), `Task ${task.taskNumber} for Room ${room.roomNumber}`);
+    res.status(201).json({ message: `Room ${room.roomNumber} was added to the cleaning list.`, task });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const updateTaskStage = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const { stage, assignedStaffId, inspectedById, notes } = req.body;
+    const { stage, assignedStaffId, notes } = req.body;
+    if (stage && !STAGES.includes(stage)) throw new HttpError(400, 'Unknown cleaning stage.');
 
-    const task = await HousekeepingTask.findById(id).populate('room');
-    if (!task) {
-      res.status(404).json({ error: 'Task not found' });
-      return;
-    }
-
-    task.stage = stage;
-    if (notes) task.notes = notes;
-    if (assignedStaffId) task.assignedStaff = assignedStaffId;
-    if (inspectedById) task.inspectedBy = inspectedById;
+    const task = await HousekeepingTask.findById(req.params.id);
+    if (!task) throw new HttpError(404, 'Cleaning task not found.');
+    if (task.stage === 'READY') throw new HttpError(400, 'This task is already finished.');
 
     const room = await Room.findById(task.room);
+    if (assignedStaffId) {
+      if (!(await User.exists({ _id: assignedStaffId, isActive: true }))) {
+        throw new HttpError(400, 'Please choose an active staff member.');
+      }
+      task.assignedStaff = assignedStaffId;
+    }
+    if (notes) task.notes = notes;
+    if (stage) task.stage = stage;
+
+    const isCleaning = task.taskType !== 'TURNDOWN';
+    const occupied = room?.status === 'OCCUPIED';
 
     if (stage === 'CLEANING') {
       task.startedAt = new Date();
-      if (room && room.status !== 'OCCUPIED') {
-        room.status = 'CLEANING';
-        await room.save();
-      }
-
-      // Update linked guest service requests to IN_PROGRESS
+      if (room && isCleaning && !occupied && room.status !== 'MAINTENANCE') room.status = 'CLEANING';
       if (task.guestServiceRequest) {
-        await GuestServiceRequest.findByIdAndUpdate(task.guestServiceRequest, {
-          status: 'IN_PROGRESS'
-        });
-      } else if (task.room) {
-        await GuestServiceRequest.updateMany(
-          { room: task.room, status: 'PENDING', category: { $in: ['HOUSEKEEPING', 'DAY_FINISHED', 'AMENITIES'] } },
+        await GuestServiceRequest.updateOne(
+          { _id: task.guestServiceRequest, status: 'PENDING' },
           { status: 'IN_PROGRESS' }
         );
       }
     } else if (stage === 'INSPECTED') {
       task.inspectedAt = new Date();
-      task.inspectedBy = req.user?._id;
-      if (room) {
-        room.cleanStatus = 'INSPECTED';
-        await room.save();
-      }
+      task.inspectedBy = req.user?._id as any;
+      if (room && isCleaning) room.cleanStatus = 'INSPECTED';
     } else if (stage === 'READY') {
       task.completedAt = new Date();
-      if (room) {
+      if (room && isCleaning) {
         room.cleanStatus = 'CLEAN';
-        // Enforce hotel rule: when ready, vacant room becomes AVAILABLE
-        if (room.status === 'DIRTY' || room.status === 'CLEANING') {
-          room.status = 'AVAILABLE';
-        }
-        await room.save();
+        if (!occupied && room.status !== 'OUT_OF_SERVICE') room.status = await emptyRoomStatus(room);
       }
-
-      // Automatically complete linked and active GuestServiceRequests for this room
-      const completedRequests: any[] = [];
-      if (task.guestServiceRequest) {
-        const reqItem = await GuestServiceRequest.findByIdAndUpdate(
-          task.guestServiceRequest,
-          { 
-            status: 'COMPLETED', 
-            completedAt: new Date(), 
-            completedBy: req.user?._id 
-          },
-          { new: true }
-        );
-        if (reqItem) completedRequests.push(reqItem);
-      }
-      
-      if (task.room) {
-        const reqs = await GuestServiceRequest.find({
-          room: task.room,
-          status: { $in: ['PENDING', 'IN_PROGRESS'] },
-          category: { $in: ['HOUSEKEEPING', 'DAY_FINISHED', 'AMENITIES'] }
-        });
-        for (const reqItem of reqs) {
-          reqItem.status = 'COMPLETED';
-          reqItem.completedAt = new Date();
-          reqItem.completedBy = req.user?._id;
-          await reqItem.save();
-          if (!completedRequests.some(c => c._id.toString() === reqItem._id.toString())) {
-            completedRequests.push(reqItem);
-          }
-        }
-      }
-
-      // Notify Reception & Front Desk that room request is completed and room is clean
-      const roomNum = (room as any)?.roomNumber || 'Unknown';
-      const requestText = completedRequests.length > 0 ? ` Completed request: "${completedRequests[0].item}".` : '';
+      const request = task.guestServiceRequest
+        ? await GuestServiceRequest.findByIdAndUpdate(task.guestServiceRequest, {
+            status: 'COMPLETED',
+            completedAt: new Date(),
+            completedBy: req.user?._id
+          })
+        : null;
       await Notification.create({
-        title: `✨ Room ${roomNum} Cleaned & Completed`,
-        message: `Housekeeping finished servicing Room ${roomNum}.${requestText} Room status is now CLEAN.`,
+        title: request ? `Room ${room?.roomNumber}: request done` : `Room ${room?.roomNumber} is ready`,
+        message: request
+          ? `Housekeeping finished "${request.item}" in Room ${room?.roomNumber}.`
+          : `Housekeeping finished Room ${room?.roomNumber}.`,
         type: 'ROOM_READY',
-        referenceId: room ? room._id.toString() : undefined,
+        referenceId: room ? String(room._id) : undefined,
         referenceModel: 'Room',
-        targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER'],
-        isRead: false
+        targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER']
       });
     }
 
-    await task.save();
+    await Promise.all([task.save(), room?.save()]);
+    if (stage === 'READY') await syncReservedRooms();
 
-    await logAuditAction(
-      req, 
-      'UPDATE_HK_STAGE', 
-      'HousekeepingTask', 
-      task._id.toString(), 
-      `Updated task #${task.taskNumber} stage to ${stage} for Room ${(room as any)?.roomNumber}`
-    );
-
-    res.json({ message: `Task stage updated to ${stage}`, task, room });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(req, 'UPDATE_HK_STAGE', 'HousekeepingTask', String(task._id), `Task ${task.taskNumber} for Room ${room?.roomNumber}: ${task.stage}`);
+    res.json({ message: `Room ${room?.roomNumber}: ${task.stage.toLowerCase()}.`, task, room });
+  } catch (error) {
+    sendError(res, error);
   }
 };

@@ -80,7 +80,7 @@ The frontend will run on `http://localhost:5173` and the backend API on `http://
 
 ## 🔑 Demo Staff Accounts
 
-Visit `http://localhost:5173/pms/login` and use the 1-click demo login buttons:
+Visit `http://localhost:5173/pms/login` and sign in with one of these test accounts (change these passwords before real use):
 
 | Role | Email | Password |
 | :--- | :--- | :--- |

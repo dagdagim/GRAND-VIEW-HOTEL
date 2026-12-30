@@ -1,65 +1,85 @@
 import { Response } from 'express';
-import { 
-  Room, 
-  Reservation, 
-  Stay, 
-  Folio, 
-  HousekeepingTask, 
-  Guest,
-  HotelSettings,
+import {
+  Folio,
   GuestServiceRequest,
-  User,
-  Notification,
-  Payment,
-  RestaurantOrder
+  HotelSettings,
+  HousekeepingTask,
+  IRoom,
+  IStay,
+  Reservation,
+  RestaurantOrder,
+  Room,
+  Stay,
+  User
 } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { AvailabilityService } from '../services/availabilityService.js';
-import { FolioService } from '../services/folioService.js';
-import { EmailService } from '../services/emailService.js';
 import { ChapaService } from '../services/chapaService.js';
+import { FolioService } from '../services/folioService.js';
+import { PaymentService } from '../services/paymentService.js';
+import { emptyRoomStatus, holdsRoom, queueCleaning, syncReservedRooms } from '../services/roomService.js';
+import {
+  assertRoomReady,
+  checkIn,
+  emailPasscode,
+  finishStay,
+  isPasscodeExpired,
+  passcodeExpiry
+} from '../services/stayService.js';
+import { newCode, newPasscode } from '../utils/codes.js';
+import { addDays, hotelDay } from '../utils/hotelTime.js';
+import { clientUrlFor, HttpError, sendError, serverUrl } from '../utils/http.js';
+
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+const PAYMENT_METHODS = ['CASH', 'CREDIT_CARD', 'TELEBIRR', 'BANK_TRANSFER', 'CHAPA'];
+const birr = (amount: number): string => `ETB ${amount.toLocaleString('en-US')}`;
+
+/** Guests due today or late, and guests who should have left by today. */
+export const getTodaysMovements = async () => {
+  const today = hotelDay();
+  const tomorrow = addDays(today, 1);
+  const [arrivals, departures] = await Promise.all([
+    Reservation.find({
+      status: { $in: ['CONFIRMED', 'PENDING'] },
+      checkInDate: { $lt: tomorrow },
+      checkOutDate: { $gt: today },
+      ...holdsRoom()
+    })
+      .populate('guest')
+      .populate('roomType')
+      .populate('assignedRoom')
+      .sort({ checkInDate: 1 }),
+    Reservation.find({ status: 'CHECKED_IN', checkOutDate: { $lt: tomorrow } })
+      .populate('guest')
+      .populate('roomType')
+      .populate('assignedRoom')
+      .sort({ checkOutDate: 1 })
+  ]);
+  return { arrivals, departures };
+};
 
 export const getFrontDeskBoard = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const rooms = await Room.find({ isActive: true })
-      .populate('roomType')
-      .populate({
-        path: 'currentStay',
-        populate: [{ path: 'guest' }, { path: 'reservation' }, { path: 'folio' }]
-      })
-      .populate({
-        path: 'currentReservation',
-        populate: [{ path: 'guest' }]
-      })
-      .sort({ floor: 1, roomNumber: 1 });
+    await syncReservedRooms();
+    const [rooms, { arrivals, departures }, guestRequests] = await Promise.all([
+      Room.find({ isActive: true })
+        .populate('roomType')
+        .populate({
+          path: 'currentStay',
+          populate: [{ path: 'guest' }, { path: 'reservation' }, { path: 'folio' }]
+        })
+        .populate({ path: 'currentReservation', populate: [{ path: 'guest' }] })
+        .sort({ floor: 1, roomNumber: 1 }),
+      getTodaysMovements(),
+      GuestServiceRequest.find({ status: { $in: ['PENDING', 'IN_PROGRESS'] } })
+        .populate('room')
+        .populate('assignedStaff', 'name email role')
+        .sort({ createdAt: -1 })
+        .limit(50)
+    ]);
 
-    // Today's boundaries
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
-
-    // Find active/upcoming confirmed or pending reservations that reserve physical rooms
-    const activeReservations = await Reservation.find({
-      status: { $in: ['CONFIRMED', 'PENDING'] },
-      assignedRoom: { $ne: null },
-      checkOutDate: { $gte: startOfToday }
-    }).populate('guest').populate('roomType');
-
-    const reservationByRoomId = new Map<string, any>();
-    for (const resv of activeReservations) {
-      if (resv.assignedRoom) {
-        const rId = resv.assignedRoom._id ? resv.assignedRoom._id.toString() : resv.assignedRoom.toString();
-        const existing = reservationByRoomId.get(rId);
-        if (!existing || new Date(resv.checkInDate) < new Date(existing.checkInDate)) {
-          reservationByRoomId.set(rId, resv);
-        }
-      }
-    }
-
-    // Group rooms by floor
-    const floorsMap: Record<number, any[]> = {};
-    const statusCounts = {
+    const floors: Record<number, IRoom[]> = {};
+    const statusCounts: Record<string, number> = {
       AVAILABLE: 0,
       OCCUPIED: 0,
       RESERVED: 0,
@@ -69,651 +89,282 @@ export const getFrontDeskBoard = async (req: AuthenticatedRequest, res: Response
       OUT_OF_SERVICE: 0,
       TOTAL: rooms.length
     };
-
     for (const room of rooms) {
-      const assignedResv = reservationByRoomId.get(room._id.toString());
-
-      // If room has an active/upcoming confirmed booking and is not currently occupied or maintenance
-      if (assignedResv && room.status !== 'OCCUPIED' && room.status !== 'MAINTENANCE' && room.status !== 'OUT_OF_SERVICE') {
-        room.status = 'RESERVED';
-        room.currentReservation = assignedResv;
-        // Asynchronously sync to database
-        Room.findByIdAndUpdate(room._id, { status: 'RESERVED', currentReservation: assignedResv._id }).exec();
-      } else if (room.status === 'RESERVED' && !assignedResv) {
-        room.status = 'AVAILABLE';
-        room.currentReservation = undefined;
-        Room.findByIdAndUpdate(room._id, { status: 'AVAILABLE', $unset: { currentReservation: 1 } }).exec();
-      }
-
-      if (!floorsMap[room.floor]) {
-        floorsMap[room.floor] = [];
-      }
-      floorsMap[room.floor].push(room);
-
-      if (statusCounts[room.status as keyof typeof statusCounts] !== undefined) {
-        statusCounts[room.status as keyof typeof statusCounts]++;
-      }
+      (floors[room.floor] ||= []).push(room);
+      statusCounts[room.status]++;
     }
 
-    // Today & Overdue Arrivals (Pending check-in)
-    let todayArrivals = await Reservation.find({
-      checkInDate: { $lte: endOfToday },
-      checkOutDate: { $gte: startOfToday },
-      status: { $in: ['CONFIRMED', 'PENDING'] }
-    })
-      .populate('guest')
-      .populate('roomType')
-      .populate('assignedRoom')
-      .sort({ checkInDate: 1 });
-
-    // If fewer than 6, also include upcoming arrivals for the next 7 days so front desk always has active arrival pipeline
-    if (todayArrivals.length < 6) {
-      const existingIds = todayArrivals.map(a => a._id);
-      const upcoming = await Reservation.find({
-        _id: { $nin: existingIds },
-        checkInDate: { $gt: endOfToday },
-        status: { $in: ['CONFIRMED', 'PENDING'] }
-      })
-        .populate('guest')
-        .populate('roomType')
-        .populate('assignedRoom')
-        .sort({ checkInDate: 1 })
-        .limit(8 - todayArrivals.length);
-      todayArrivals = [...todayArrivals, ...upcoming];
-    }
-
-    const todayDepartures = await Reservation.find({
-      checkOutDate: { $gte: startOfToday, $lte: endOfToday },
-      status: 'CHECKED_IN'
-    }).populate('guest').populate('roomType').populate('assignedRoom');
-
-    // In-Room Guest Service Requests for Front Desk
-    const guestRequests = await GuestServiceRequest.find()
-      .populate('room')
-      .populate('assignedStaff', 'name email role')
-      .sort({ createdAt: -1 })
-      .limit(30);
-
-    res.json({
-      floors: floorsMap,
-      statusCounts,
-      todayArrivals,
-      todayDepartures,
-      guestRequests
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.json({ floors, statusCounts, todayArrivals: arrivals, todayDepartures: departures, guestRequests });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const checkInGuest = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { reservationId, roomId, keyCardsIssued = 1 } = req.body;
+    const { reservationId, roomId, keyCardsIssued } = req.body;
+    const reservation = await Reservation.findById(reservationId).populate('guest');
+    if (!reservation) throw new HttpError(404, 'Booking not found.');
 
-    const reservation = await Reservation.findById(reservationId).populate('guest').populate('roomType');
-    if (!reservation) {
-      res.status(404).json({ error: 'Reservation not found' });
-      return;
-    }
-
-    if (reservation.status === 'CHECKED_IN') {
-      res.status(400).json({ error: 'Guest is already checked in.' });
-      return;
-    }
-
-    const targetRoomId = roomId || reservation.assignedRoom;
-    if (!targetRoomId) {
-      res.status(400).json({ error: 'No room assigned. Please select an available room.' });
-      return;
-    }
-
-    const room = await Room.findById(targetRoomId);
-    if (!room) {
-      res.status(404).json({ error: 'Room not found' });
-      return;
-    }
-
-    // Business rule: Dirty / Maintenance / Out-of-service rooms cannot be checked in
-    if (room.status === 'MAINTENANCE' || room.status === 'OUT_OF_SERVICE') {
-      res.status(400).json({ error: `Room ${room.roomNumber} is currently under ${room.status} and cannot be checked in.` });
-      return;
-    }
-
-    if (room.cleanStatus === 'DIRTY') {
-      res.status(400).json({ error: `Room ${room.roomNumber} is marked DIRTY and must be cleaned and inspected before check-in.` });
-      return;
-    }
-
-    if (room.status === 'OCCUPIED') {
-      res.status(409).json({ error: `Room ${room.roomNumber} is already OCCUPIED by another guest.` });
-      return;
-    }
-
-    // Find or create Folio
-    let folio = await Folio.findOne({ reservation: reservation._id });
-    if (!folio) {
-      folio = new Folio({
-        folioNumber: `FOL-${reservation.bookingNumber.replace('GVH-', '')}`,
-        reservation: reservation._id,
-        guest: reservation.guest._id,
-        room: room._id,
-        subtotal: reservation.pricing.subtotal,
-        taxTotal: reservation.pricing.tax,
-        serviceChargeTotal: reservation.pricing.serviceCharge,
-        grandTotal: reservation.pricing.total,
-        paidTotal: reservation.pricing.paidAmount,
-        balance: reservation.pricing.balance,
-        status: reservation.pricing.balance <= 0 ? 'SETTLED' : 'OPEN'
-      });
-      await folio.save();
-    }
-
-    // Generate 6-digit one-time passcode for In-Room Guest Portal
-    const guestAccessCode = Math.floor(100000 + Math.random() * 900000).toString();
-
-    // Create Stay record
-    const stay = new Stay({
-      reservation: reservation._id,
-      guest: reservation.guest._id,
-      room: room._id,
-      roomType: reservation.roomType._id,
-      checkInTime: new Date(),
-      scheduledCheckOut: reservation.checkOutDate,
-      guestAccessCode,
-      guestAccessCodeExpiresAt: reservation.checkOutDate,
-      keyCardsIssued,
-      folio: folio._id,
-      status: 'IN_HOUSE',
-      roomHistory: [
-        {
-          room: room._id,
-          from: new Date(),
-          reason: 'Initial Check-in',
-          changedBy: req.user?._id
-        }
-      ]
+    const { stay, room } = await checkIn(reservation, roomId, {
+      keyCards: Number(keyCardsIssued) || 1,
+      staffId: req.user?._id as any
     });
-    await stay.save();
-
-    // Update Room status to OCCUPIED
-    room.status = 'OCCUPIED';
-    room.currentStay = stay._id;
-    room.currentReservation = reservation._id;
-    await room.save();
-
-    // Update Reservation status to CHECKED_IN
-    reservation.status = 'CHECKED_IN';
-    reservation.assignedRoom = room._id;
-    reservation.stayRef = stay._id;
-    await reservation.save();
-
-    // Update Folio with stay ref
-    folio.stay = stay._id;
-    folio.room = room._id;
-    await folio.save();
+    const { sentTo } = await emailPasscode(stay, room);
 
     await logAuditAction(
-      req, 
-      'CHECK_IN_GUEST', 
-      'Stay', 
-      stay._id.toString(), 
-      `Checked in guest ${(reservation.guest as any)?.fullName} to Room ${room.roomNumber} (Booking #${reservation.bookingNumber})`
+      req,
+      'CHECK_IN_GUEST',
+      'Stay',
+      String(stay._id),
+      `Checked in ${(reservation.guest as any)?.fullName} to Room ${room.roomNumber} (Booking #${reservation.bookingNumber})`
     );
-
-    // Send in-room access passcode to guest email if available
-    let emailSentTo: string | null = null;
-    let guestEmail = (reservation.guest as any)?.email;
-    let guestName = (reservation.guest as any)?.fullName || `${(reservation.guest as any)?.firstName || ''} ${(reservation.guest as any)?.lastName || ''}`.trim();
-
-    if (!guestEmail && reservation.guest) {
-      const gDoc: any = await Guest.findById((reservation.guest as any)._id || reservation.guest);
-      if (gDoc) {
-        guestEmail = gDoc.email;
-        if (!guestName) {
-          guestName = gDoc.fullName || `${gDoc.firstName || ''} ${gDoc.lastName || ''}`.trim();
-        }
-      }
-    }
-
-    if (!guestEmail && stay.guest) {
-      const gDoc: any = await Guest.findById((stay.guest as any)._id || stay.guest);
-      if (gDoc) {
-        guestEmail = gDoc.email;
-        if (!guestName) {
-          guestName = gDoc.fullName || `${gDoc.firstName || ''} ${gDoc.lastName || ''}`.trim();
-        }
-      }
-    }
-
-    if (guestEmail) {
-      emailSentTo = guestEmail;
-      const settings = await HotelSettings.findOne();
-      
-      try {
-        const emailResult = await EmailService.sendInRoomPasscodeEmail({
-          toEmail: guestEmail,
-          guestName: guestName || 'Valued Guest',
-          roomNumber: room.roomNumber,
-          roomType: (reservation.roomType as any)?.name || 'Suite',
-          passcode: guestAccessCode,
-          checkOutDate: reservation.checkOutDate,
-          wifiSsid: (settings as any)?.wifiSsid || 'GrandView_Guest_5G',
-          wifiPassword: (settings as any)?.wifiPassword || 'WelcomeGrandView2026',
-          hotelPhone: (settings as any)?.phone || '+251 11 661 8000',
-          clientUrl: 'https://grand-view-hotel.onrender.com'
-        });
-        if (emailResult.success) {
-          console.log(`[CHECK-IN PASSCODE EMAIL] Successfully delivered to ${guestEmail} for Room ${room.roomNumber}`);
-        } else {
-          console.warn(`[CHECK-IN PASSCODE EMAIL] ${emailResult.message}`);
-        }
-      } catch (err) {
-        console.error('[CHECK-IN PASSCODE EMAIL ERROR] Failed to dispatch email:', err);
-      }
-    }
-
     res.json({
-      message: `Check-in successful! Guest checked into Room ${room.roomNumber}. ${emailSentTo ? `Access passcode sent to ${emailSentTo}.` : ''}`,
+      message: `Checked in to Room ${room.roomNumber}.${sentTo ? ` The room passcode was emailed to ${sentTo}.` : ' Give the guest the passcode from the room card.'}`,
       stay,
       reservation,
       room,
-      guestAccessCode,
-      emailSentTo,
-      portalUrl: `https://grand-view-hotel.onrender.com/room/${room.roomNumber}`
+      guestAccessCode: stay.guestAccessCode
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
-};
-
-// Helper to cleanly finalize stay check-out
-export const executeStayCheckout = async (stay: any, reqUser?: any) => {
-  // Recalculate Folio balance
-  let folio: any = await Folio.findById(stay.folio);
-  if (folio) {
-    folio = await FolioService.recalculateFolio(folio._id);
-    if (folio.balance <= 0) {
-      folio.status = 'SETTLED';
-      await folio.save();
-    }
-  }
-
-  // Mark any room service restaurant orders for this stay as PAID
-  await RestaurantOrder.updateMany(
-    { stay: stay._id, status: { $ne: 'CANCELLED' } },
-    { status: 'PAID', paidAt: new Date() }
-  );
-
-  // Update Stay status
-  stay.status = 'CHECKED_OUT';
-  stay.actualCheckOutTime = new Date();
-  stay.guestAccessCodeExpiresAt = new Date(); // Expire In-Room Portal Passcode immediately
-  stay.guestAccessCode = undefined; // Wipe one-time passcode immediately
-  await stay.save();
-
-  // Update Reservation status
-  if (stay.reservation) {
-    await Reservation.findByIdAndUpdate(stay.reservation, { status: 'CHECKED_OUT' });
-  }
-
-  // Enforce Business Rule: Check-out changes Room to DIRTY
-  const room = await Room.findById(stay.room);
-  if (room) {
-    room.status = 'DIRTY';
-    room.cleanStatus = 'DIRTY';
-    room.currentStay = undefined;
-    room.currentReservation = undefined;
-    await room.save();
-
-    // Automatically dispatch high-priority Housekeeping Task
-    const taskNumber = `HK-${Date.now().toString().slice(-5)}`;
-    await HousekeepingTask.create({
-      taskNumber,
-      room: room._id,
-      taskType: 'DEPARTURE_CLEAN',
-      priority: 'HIGH',
-      stage: 'DIRTY',
-      notes: `Departure clean after check-out of ${(stay.guest as any)?.fullName || 'Guest'}`
-    });
-  }
-
-  return { stay, folio, room };
 };
 
 export const checkOutGuest = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { stayId, paymentMethod, paidAmount } = req.body;
+    const { stayId, paymentMethod = 'CASH', allowUnpaid } = req.body;
+    const amount = Math.round((Number(req.body.paidAmount) || 0) * 100) / 100;
 
-    const stay = await Stay.findById(stayId).populate('guest').populate('room').populate('reservation');
-    if (!stay) {
-      res.status(404).json({ error: 'Stay not found.' });
-      return;
+    const stay = await Stay.findById(stayId).populate('guest').populate('room');
+    if (!stay) throw new HttpError(404, 'Stay not found.');
+    if (stay.status === 'CHECKED_OUT') throw new HttpError(400, 'This guest has already checked out.');
+    if (!stay.folio) throw new HttpError(400, 'This stay has no bill. Please contact a manager.');
+    if (amount < 0) throw new HttpError(400, 'The payment cannot be negative.');
+    if (!PAYMENT_METHODS.includes(paymentMethod)) throw new HttpError(400, 'Please choose a payment method.');
+
+    const guest = stay.guest as any;
+    const roomNumber = (stay.room as any)?.roomNumber;
+    let folio = await FolioService.recalculateFolio(stay.folio);
+    if (amount > Math.max(0, folio.balance) + 0.01) {
+      throw new HttpError(400, `The payment is more than the balance of ${birr(Math.max(0, folio.balance))}.`);
     }
 
-    if (stay.status === 'CHECKED_OUT') {
-      res.status(400).json({ error: 'Stay has already been checked out.' });
-      return;
+    const isManager = ['SUPER_ADMIN', 'HOTEL_MANAGER'].includes(req.user?.role || '');
+    const leftToPay = Math.round((folio.balance - amount) * 100) / 100;
+    if (leftToPay > 0 && !(allowUnpaid && isManager)) {
+      throw new HttpError(
+        409,
+        `${birr(leftToPay)} would still be unpaid. Take the full balance, or ask a manager to check out with a balance.`,
+        { code: 'BALANCE_DUE', balanceDue: folio.balance }
+      );
     }
 
-    // Recalculate Folio balance
-    let folio: any = await Folio.findById(stay.folio);
-    if (folio) {
-      folio = await FolioService.recalculateFolio(folio._id);
-    }
-
-    // 1. IF CHAPA PAYMENT IS SELECTED: Initialize live Chapa payment session!
-    if (paymentMethod === 'CHAPA' && paidAmount && Number(paidAmount) > 0) {
-      const pmtAmount = Number(paidAmount);
-      const txRef = `tx-co-${(stay.room as any)?.roomNumber || 'room'}-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      const incomingOrigin = req.body.clientUrl || req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : undefined);
-      let clientUrl: string;
-      if (incomingOrigin && !incomingOrigin.includes('localhost')) {
-        clientUrl = incomingOrigin;
-      } else if (process.env.CLIENT_URL && !process.env.CLIENT_URL.includes('localhost')) {
-        clientUrl = process.env.CLIENT_URL;
-      } else if (process.env.NODE_ENV === 'production') {
-        clientUrl = 'https://grand-view-hotel.onrender.com';
-      } else {
-        clientUrl = incomingOrigin || process.env.CLIENT_URL || 'http://localhost:5173';
-      }
-
-      let serverUrl = process.env.SERVER_URL;
-      if (!serverUrl || serverUrl.includes('localhost')) {
-        if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
-          serverUrl = 'https://grand-view-hotel-backend.vercel.app';
-        } else {
-          serverUrl = serverUrl || `http://localhost:${process.env.PORT || 5000}`;
-        }
-      }
-
-      const guestEmail = (stay.guest as any)?.email || 'guest@grandviewhotel.com';
-      const fullName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest Customer';
-      const nameParts = fullName.trim().split(' ');
-      const firstName = nameParts[0] || 'Guest';
-      const lastName = nameParts.slice(1).join(' ') || 'Customer';
-
+    if (paymentMethod === 'CHAPA' && amount > 0) {
+      const txRef = `tx-co-${roomNumber}-${Date.now()}`;
       const session = await ChapaService.initializeTransaction({
-        amount: pmtAmount,
+        amount,
         currency: 'ETB',
-        email: guestEmail,
-        firstName,
-        lastName,
-        phone: (stay.guest as any)?.phone || undefined,
+        email: guest?.email,
+        firstName: guest?.firstName || 'Guest',
+        lastName: guest?.lastName || 'Guest',
+        phone: guest?.phone,
         txRef,
-        callbackUrl: `${serverUrl}/api/public/chapa/callback/${txRef}`,
-        returnUrl: req.body.returnUrl || `${clientUrl}/pms/front-desk?chapa_checkout=success&tx_ref=${txRef}&stayId=${stay._id}`,
+        callbackUrl: `${serverUrl()}/api/public/chapa/callback/${txRef}`,
+        returnUrl: `${clientUrlFor(req)}/pms/front-desk?chapa_checkout=success&tx_ref=${txRef}&stayId=${stay._id}`,
         title: 'Grand View Hotel',
-        description: `Check-out Room ${(stay.room as any)?.roomNumber || ''}`,
-        metadata: {
-          stayId: stay._id.toString(),
-          folioId: folio?._id?.toString(),
-          reservationId: (stay.reservation as any)?._id?.toString() || stay.reservation?.toString(),
-          isCheckout: true,
-          roomNumber: (stay.room as any)?.roomNumber,
-          paidAmount: pmtAmount
-        }
+        description: `Check-out Room ${roomNumber}`
       });
-
-      // Record PENDING Payment
-      const paymentRecord = new Payment({
+      await PaymentService.initializePayment({
         transactionId: txRef,
-        providerReference: txRef,
-        folio: folio._id,
-        reservation: (stay.reservation as any)?._id || stay.reservation,
-        guest: (stay.guest as any)?._id || stay.guest,
-        amount: pmtAmount,
-        currency: 'ETB',
+        folioId: String(folio._id),
+        reservationId: String(stay.reservation),
+        guestId: String(guest?._id),
+        amount,
         paymentMethod: 'CHAPA',
-        status: 'PENDING',
-        notes: `Check-out settlement via Chapa for Room ${(stay.room as any)?.roomNumber}`,
-        processedBy: req.user?._id,
-        metadata: {
-          stayId: stay._id.toString(),
-          isCheckout: true,
-          txRef
-        }
+        notes: `Check-out payment for Room ${roomNumber}`,
+        processedBy: String(req.user?._id),
+        metadata: { isCheckout: true, stayId: String(stay._id), roomNumber }
       });
-      await paymentRecord.save();
-
-      if (folio) {
-        folio.payments.push(paymentRecord._id);
-        await folio.save();
-      }
-
       res.json({
         success: true,
         requiresRedirect: true,
         checkoutUrl: session.checkoutUrl,
         txRef,
         stayId: stay._id,
-        amount: pmtAmount,
-        roomNumber: (stay.room as any)?.roomNumber,
-        guestName: fullName,
-        message: 'Chapa checkout session initialized.'
+        amount,
+        roomNumber,
+        guestName: guest?.fullName
       });
       return;
     }
 
-    // 2. STANDARD CHECKOUT (CASH, CARD, BANK TRANSFER, ETC.)
-    if (folio && folio.balance > 0 && paidAmount && Number(paidAmount) > 0) {
-      const pmtAmount = Number(paidAmount);
-      const paymentRecord = new Payment({
-        transactionId: `TXN-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
-        folio: folio._id,
-        reservation: (stay.reservation as any)?._id || stay.reservation,
-        guest: (stay.guest as any)?._id || stay.guest,
-        amount: pmtAmount,
-        currency: 'ETB',
-        paymentMethod: paymentMethod || 'CASH',
-        status: 'PAID',
-        notes: 'Check-out settlement',
-        paidAt: new Date(),
-        processedBy: req.user?._id
+    if (amount > 0) {
+      const payment = await PaymentService.initializePayment({
+        folioId: String(folio._id),
+        reservationId: String(stay.reservation),
+        guestId: String(guest?._id),
+        amount,
+        paymentMethod,
+        notes: 'Check-out payment',
+        processedBy: String(req.user?._id)
       });
-      await paymentRecord.save();
-
-      folio.payments.push(paymentRecord._id);
-      await folio.save();
-      folio = await FolioService.recalculateFolio(folio._id);
+      await PaymentService.confirmPayment(String(payment._id));
+      folio = await FolioService.recalculateFolio(stay.folio);
     }
 
-    // Execute stay check-out
-    const { room } = await executeStayCheckout(stay, req.user);
-
-    await logAuditAction(
-      req, 
-      'CHECK_OUT_GUEST', 
-      'Stay', 
-      stay._id.toString(), 
-      `Checked out ${(stay.guest as any)?.fullName || 'Guest'} from Room ${(room as any)?.roomNumber}. Final balance: ETB ${folio?.balance || 0}`
-    );
-
-    res.json({
-      message: `Guest successfully checked out from Room ${(room as any)?.roomNumber}. Room marked DIRTY and queued for Housekeeping.`,
-      stay,
-      folio,
-      balanceRemaining: folio?.balance || 0
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// Confirm and finalize check-out after Chapa payment verification
-export const confirmChapaCheckout = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { txRef, stayId } = req.body;
-    if (!txRef) {
-      res.status(400).json({ error: 'Transaction reference (txRef) is required.' });
-      return;
-    }
-
-    // Verify transaction with Chapa API
-    const verifyResult = await ChapaService.verifyAndConfirmPayment(txRef);
-    if (!verifyResult.verified) {
-      res.status(400).json({ error: verifyResult.message || 'Payment has not been confirmed by Chapa.' });
-      return;
-    }
-
-    // Find the stay
-    let stay: any = null;
-    if (stayId) {
-      stay = await Stay.findById(stayId).populate('guest room reservation');
-    }
-    if (!stay && verifyResult.payment?.metadata?.stayId) {
-      stay = await Stay.findById(verifyResult.payment.metadata.stayId).populate('guest room reservation');
-    }
-
-    if (!stay) {
-      res.status(404).json({ error: 'Stay associated with this Chapa payment was not found.' });
-      return;
-    }
-
-    if (stay.status === 'CHECKED_OUT') {
-      res.json({
-        success: true,
-        verified: true,
-        alreadyCheckedOut: true,
-        message: 'Guest has already been checked out.',
-        stay
-      });
-      return;
-    }
-
-    // Execute the final checkout
-    const { folio, room } = await executeStayCheckout(stay, req.user);
-
+    await finishStay(stay);
     await logAuditAction(
       req,
       'CHECK_OUT_GUEST',
       'Stay',
-      stay._id.toString(),
-      `Checked out ${(stay.guest as any)?.fullName || 'Guest'} from Room ${(room as any)?.roomNumber} via Chapa (Ref: ${txRef}). Final balance: ETB ${folio?.balance || 0}`
+      String(stay._id),
+      `Checked out ${guest?.fullName || 'guest'} from Room ${roomNumber}. Balance left: ${birr(folio.balance)}`
     );
-
+    const refund = folio.balance < 0 ? ` The guest paid ${birr(-folio.balance)} too much: please refund it.` : '';
+    const owed = folio.balance > 0 ? ` ${birr(folio.balance)} is still unpaid.` : '';
     res.json({
-      success: true,
-      verified: true,
-      message: `Chapa payment verified! Guest checked out from Room ${(room as any)?.roomNumber}. Room marked DIRTY.`,
-      stay,
-      folio
+      message: `Room ${roomNumber} is checked out and sent to housekeeping.${refund}${owed}`,
+      folio,
+      balanceRemaining: folio.balance
     });
-  } catch (error: any) {
-    console.error('Error confirming Chapa checkout:', error);
-    res.status(500).json({ error: error.message || 'Failed to confirm Chapa checkout.' });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+/** Finish a check-out that was paid with Chapa. */
+export const confirmChapaCheckout = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { txRef } = req.body;
+    if (!txRef) throw new HttpError(400, 'The payment reference is missing.');
+
+    const { verified, payment, message } = await ChapaService.verifyAndConfirmPayment(String(txRef));
+    if (!verified) throw new HttpError(400, message);
+
+    const stay = await Stay.findById(payment.metadata?.stayId).populate('room');
+    if (!stay) throw new HttpError(404, 'The stay for this payment was not found.');
+    const roomNumber = payment.metadata?.roomNumber || (stay.room as any)?.roomNumber;
+
+    if (stay.status === 'IN_HOUSE') {
+      const folio = await FolioService.recalculateFolio(payment.folio);
+      if (folio.balance > 0) {
+        res.json({
+          verified: true,
+          checkedOut: false,
+          message: `The payment was received, but ${birr(folio.balance)} was added to the bill since. Please take it and check out again.`
+        });
+        return;
+      }
+      await finishStay(stay);
+    }
+
+    await logAuditAction(req, 'CHECK_OUT_GUEST', 'Stay', String(stay._id), `Checked out Room ${roomNumber} with Chapa (${txRef})`);
+    res.json({
+      verified: true,
+      checkedOut: true,
+      message: `Payment received. Room ${roomNumber} is checked out and sent to housekeeping.`
+    });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const transferRoom = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { stayId, newRoomId, reason } = req.body;
+    const stay = await Stay.findOne({ _id: stayId, status: 'IN_HOUSE' });
+    if (!stay) throw new HttpError(404, 'This guest is not in house.');
 
-    const stay = await Stay.findById(stayId).populate('room');
-    if (!stay || stay.status !== 'IN_HOUSE') {
-      res.status(404).json({ error: 'Active in-house stay not found.' });
-      return;
+    const [oldRoom, newRoom] = await Promise.all([Room.findById(stay.room), Room.findById(newRoomId)]);
+    if (!newRoom) throw new HttpError(404, 'Please choose the new room.');
+    if (String(newRoom._id) === String(stay.room)) throw new HttpError(400, 'The guest is already in this room.');
+    assertRoomReady(newRoom);
+
+    const today = hotelDay();
+    const lastDay = stay.scheduledCheckOut > today ? stay.scheduledCheckOut : addDays(today, 1);
+    if (!(await AvailabilityService.isRoomAvailable(String(newRoom._id), today, lastDay, String(stay.reservation)))) {
+      throw new HttpError(409, `Room ${newRoom.roomNumber} is booked for another guest during this stay.`);
     }
 
-    const currentRoom = await Room.findById(stay.room);
-    const targetRoom = await Room.findById(newRoomId);
+    const taken = await Room.findOneAndUpdate(
+      { _id: newRoom._id, status: { $in: ['AVAILABLE', 'RESERVED'] } },
+      { $set: { status: 'OCCUPIED', currentStay: stay._id, currentReservation: stay.reservation } }
+    );
+    if (!taken) throw new HttpError(409, `Room ${newRoom.roomNumber} was just taken. Please choose another room.`);
 
-    if (!targetRoom || !targetRoom.isActive || targetRoom.status === 'OUT_OF_SERVICE') {
-      res.status(400).json({ error: 'Target room is not available.' });
-      return;
-    }
-
-    if (targetRoom.status === 'OCCUPIED') {
-      res.status(409).json({ error: `Target Room ${targetRoom.roomNumber} is already OCCUPIED.` });
-      return;
-    }
-
-    if (targetRoom.cleanStatus === 'DIRTY') {
-      res.status(400).json({ error: `Target Room ${targetRoom.roomNumber} is marked DIRTY.` });
-      return;
-    }
-
-    // Log history
-    stay.roomHistory.push({
-      room: targetRoom._id,
-      from: new Date(),
-      reason: reason || 'Guest requested room transfer',
-      changedBy: req.user?._id
-    });
-    stay.room = targetRoom._id;
+    const now = new Date();
+    const current = stay.roomHistory[stay.roomHistory.length - 1];
+    if (current && !current.to) current.to = now;
+    stay.roomHistory.push({ room: newRoom._id as any, from: now, reason: reason || 'Guest request', changedBy: req.user?._id as any });
+    stay.room = newRoom._id as any;
+    stay.roomType = newRoom.roomType;
     await stay.save();
 
-    // Release old room -> becomes DIRTY
-    if (currentRoom) {
-      currentRoom.status = 'DIRTY';
-      currentRoom.cleanStatus = 'DIRTY';
-      currentRoom.currentStay = undefined;
-      currentRoom.currentReservation = undefined;
-      await currentRoom.save();
+    await Promise.all([
+      Reservation.updateOne({ _id: stay.reservation }, { assignedRoom: newRoom._id }),
+      Folio.updateOne({ _id: stay.folio }, { room: newRoom._id }),
+      // Open requests and orders must reach the guest in the new room
+      GuestServiceRequest.updateMany(
+        { stay: stay._id, status: { $in: ['PENDING', 'IN_PROGRESS'] }, category: { $ne: 'MAINTENANCE' } },
+        { room: newRoom._id, roomNumber: newRoom.roomNumber }
+      ),
+      RestaurantOrder.updateMany(
+        { stay: stay._id, status: { $in: ['NEW', 'PREPARING', 'READY'] } },
+        { room: newRoom._id }
+      )
+    ]);
 
-      // Housekeeping task for old room
-      await HousekeepingTask.create({
-        taskNumber: `HK-${Date.now().toString().slice(-5)}`,
-        room: currentRoom._id,
-        taskType: 'TOUCH_UP',
-        priority: 'MEDIUM',
-        stage: 'DIRTY',
-        notes: `Transfer clean after guest moved to Room ${targetRoom.roomNumber}`
-      });
+    if (oldRoom) {
+      oldRoom.cleanStatus = 'DIRTY';
+      oldRoom.status = await emptyRoomStatus(oldRoom);
+      oldRoom.currentStay = undefined;
+      oldRoom.currentReservation = undefined;
+      await oldRoom.save();
+      await queueCleaning(oldRoom._id as any, 'DEPARTURE_CLEAN', `Clean after the guest moved to Room ${newRoom.roomNumber}`);
     }
 
-    // New room becomes OCCUPIED
-    targetRoom.status = 'OCCUPIED';
-    targetRoom.currentStay = stay._id;
-    await targetRoom.save();
-
-    // Update reservation assigned room
-    await Reservation.findByIdAndUpdate(stay.reservation, { assignedRoom: targetRoom._id });
-
-    // Update Folio room ref
-    await Folio.findByIdAndUpdate(stay.folio, { room: targetRoom._id });
-
     await logAuditAction(
-      req, 
-      'ROOM_TRANSFER', 
-      'Stay', 
-      stay._id.toString(), 
-      `Transferred guest from Room ${currentRoom?.roomNumber} to Room ${targetRoom.roomNumber}. Reason: ${reason}`
+      req,
+      'ROOM_TRANSFER',
+      'Stay',
+      String(stay._id),
+      `Moved guest from Room ${oldRoom?.roomNumber} to Room ${newRoom.roomNumber}. Reason: ${reason || 'Guest request'}`
     );
-
-    res.json({
-      message: `Successfully transferred guest to Room ${targetRoom.roomNumber}.`,
-      stay,
-      oldRoom: currentRoom?.roomNumber,
-      newRoom: targetRoom.roomNumber
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.json({ message: `The guest was moved from Room ${oldRoom?.roomNumber} to Room ${newRoom.roomNumber}.`, stay });
+  } catch (error) {
+    sendError(res, error);
   }
+};
+
+/** The in-house stay of a room, for the room card and passcode tools. */
+const findRoomStay = async (roomNumber: string): Promise<{ room: IRoom; stay: IStay | null }> => {
+  const room = await Room.findOne({ roomNumber, isActive: true }).populate('roomType');
+  if (!room) throw new HttpError(404, 'Room not found.');
+  const stay = room.currentStay
+    ? await Stay.findOne({ _id: room.currentStay, status: 'IN_HOUSE' }).populate('guest')
+    : null;
+  return { room, stay };
+};
+
+const describeAccess = (stay: IStay) => {
+  const guest = stay.guest as any;
+  return {
+    stayId: stay._id,
+    guestName: guest?.fullName,
+    guestEmail: guest?.email?.endsWith('@hotel.guest') ? '' : guest?.email,
+    checkInTime: stay.checkInTime,
+    scheduledCheckOut: stay.scheduledCheckOut,
+    guestAccessCode: stay.guestAccessCode,
+    guestAccessCodeExpiresAt: passcodeExpiry(stay.scheduledCheckOut),
+    isExpired: isPasscodeExpired(stay),
+    doNotDisturb: stay.doNotDisturb
+  };
 };
 
 export const getRoomPortalDetails = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { roomNumber } = req.params;
-    const room = await Room.findOne({ roomNumber }).populate('roomType');
-    if (!room) {
-      res.status(404).json({ error: 'Room not found' });
-      return;
-    }
-
-    let activeStay: any = null;
-    if (room.currentStay) {
-      activeStay = await Stay.findById(room.currentStay)
-        .populate('guest')
-        .populate('reservation');
-    }
-
-    const settings = await HotelSettings.findOne() || {
-      wifiSsid: 'GrandView_Guest_5G',
-      wifiPassword: 'WelcomeGrandView2026',
-      phone: '+251 11 661 8000'
-    };
-
+    const [{ room, stay }, settings] = await Promise.all([findRoomStay(req.params.roomNumber), HotelSettings.findOne()]);
     res.json({
       status: 'success',
       data: {
@@ -722,83 +373,81 @@ export const getRoomPortalDetails = async (req: AuthenticatedRequest, res: Respo
         roomType: room.roomType,
         status: room.status,
         cleanStatus: room.cleanStatus,
-        isOccupied: room.status === 'OCCUPIED' && !!activeStay,
-        activeStay: activeStay ? {
-          stayId: activeStay._id,
-          guestName: (activeStay.guest as any)?.fullName || (activeStay.guest as any)?.name,
-          guestEmail: (activeStay.guest as any)?.email,
-          checkInTime: activeStay.checkInTime,
-          scheduledCheckOut: activeStay.scheduledCheckOut,
-          guestAccessCode: activeStay.guestAccessCode,
-          guestAccessCodeExpiresAt: activeStay.guestAccessCodeExpiresAt,
-          doNotDisturb: activeStay.doNotDisturb
-        } : null,
+        isOccupied: !!stay,
+        activeStay: stay && describeAccess(stay),
         portalUrl: `/room/${room.roomNumber}`,
-        wifiSsid: (settings as any).wifiSsid || 'GrandView_Guest_5G',
-        wifiPassword: (settings as any).wifiPassword || 'WelcomeGrandView2026',
-        hotelPhone: (settings as any).phone || '+251 11 661 8000'
+        wifiSsid: settings?.wifiSsid || '',
+        wifiPassword: settings?.wifiPassword || '',
+        hotelPhone: settings?.contact?.phone || ''
       }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const regenerateRoomPasscode = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { roomNumber } = req.params;
-    const room = await Room.findOne({ roomNumber });
-    if (!room || !room.currentStay) {
-      res.status(400).json({ error: 'Room is not currently occupied with an active stay.' });
-      return;
-    }
+    const { room, stay } = await findRoomStay(req.params.roomNumber);
+    if (!stay) throw new HttpError(400, 'There is no checked-in guest in this room.');
 
-    const stay = await Stay.findById(room.currentStay);
-    if (!stay || stay.status !== 'IN_HOUSE') {
-      res.status(400).json({ error: 'No active in-house stay found for this room.' });
-      return;
-    }
-
-    const newPasscode = Math.floor(100000 + Math.random() * 900000).toString();
-    stay.guestAccessCode = newPasscode;
-    stay.guestAccessCodeExpiresAt = stay.scheduledCheckOut;
+    stay.guestAccessCode = newPasscode();
+    stay.guestAccessCodeExpiresAt = passcodeExpiry(stay.scheduledCheckOut);
     await stay.save();
 
-    await logAuditAction(
-      req,
-      'REGENERATE_ROOM_PASSCODE',
-      'Stay',
-      stay._id.toString(),
-      `Regenerated In-Room Guest Portal passcode for Room ${room.roomNumber}`
-    );
-
-    const clientUrl = (process.env.CLIENT_URL && !process.env.CLIENT_URL.includes('localhost'))
-      ? process.env.CLIENT_URL
-      : 'https://grand-view-hotel.onrender.com';
-
+    await logAuditAction(req, 'REGENERATE_ROOM_PASSCODE', 'Stay', String(stay._id), `New portal passcode for Room ${room.roomNumber}`);
+    const access = describeAccess(stay);
     res.json({
-      stayId: stay._id,
-      roomNumber: (stay.room as any)?.roomNumber,
-      guestName: (stay.guest as any)?.fullName,
-      email: (stay.guest as any)?.email,
-      passcode: stay.guestAccessCode,
-      expiresAt: stay.guestAccessCodeExpiresAt,
-      portalUrl: `${clientUrl}/room-portal/${(stay.room as any)?.roomNumber}`,
-      isExpired: stay.guestAccessCodeExpiresAt && new Date(stay.guestAccessCodeExpiresAt) <= new Date()
+      message: `Room ${room.roomNumber} has a new passcode. The old one no longer works.`,
+      roomNumber: room.roomNumber,
+      guestName: access.guestName,
+      email: access.guestEmail,
+      passcode: access.guestAccessCode,
+      expiresAt: access.guestAccessCodeExpiresAt,
+      isExpired: access.isExpired,
+      portalUrl: `/room/${room.roomNumber}`
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
-// ==================== GUEST SERVICE REQUEST DISPATCH ====================
+export const sendRoomPasscodeEmail = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { room, stay } = await findRoomStay(req.params.roomNumber);
+    if (!stay) throw new HttpError(400, 'There is no checked-in guest in this room.');
+    if (!stay.guestAccessCode) {
+      stay.guestAccessCode = newPasscode();
+      stay.guestAccessCodeExpiresAt = passcodeExpiry(stay.scheduledCheckOut);
+      await stay.save();
+    }
+
+    const toEmail = typeof req.body.customEmail === 'string' ? req.body.customEmail.trim() : '';
+    const { sentTo, address } = await emailPasscode(stay, room, { toEmail, clientUrl: clientUrlFor(req) });
+    if (!sentTo && !address) throw new HttpError(400, 'This guest has no email address. Please type one.');
+
+    res.json({
+      status: sentTo ? 'success' : 'warning',
+      emailDelivered: !!sentTo,
+      message: sentTo
+        ? `The passcode was emailed to ${sentTo}.`
+        : 'The email could not be sent. Please give the guest the passcode yourself.',
+      email: address,
+      passcode: stay.guestAccessCode
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+// ==================== GUEST REQUESTS ====================
 
 export const listGuestRequests = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { status, category } = req.query;
-    const filter: any = {};
-    if (status && status !== 'ALL') filter.status = status;
-    if (category && category !== 'ALL') filter.category = category;
+    const filter: Record<string, string> = {};
+    if (status && status !== 'ALL') filter.status = String(status);
+    if (category && category !== 'ALL') filter.category = String(category);
 
     const requests = await GuestServiceRequest.find(filter)
       .populate('room')
@@ -806,219 +455,114 @@ export const listGuestRequests = async (req: AuthenticatedRequest, res: Response
       .populate('assignedStaff', 'name email role')
       .sort({ createdAt: -1 })
       .limit(50);
-
     res.json({ requests });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const dispatchGuestRequestToHousekeeping = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const { assignedStaffId, staffNotes } = req.body;
-
-    const request = await GuestServiceRequest.findById(id).populate('room');
-    if (!request) {
-      res.status(404).json({ error: 'Guest service request not found' });
-      return;
+    const { assignedStaffId, staffNotes, priority } = req.body;
+    const request = await GuestServiceRequest.findById(req.params.id);
+    if (!request) throw new HttpError(404, 'Guest request not found.');
+    if (request.status === 'COMPLETED' || request.status === 'CANCELLED') {
+      throw new HttpError(400, 'This request is already finished.');
     }
 
+    const staff = assignedStaffId ? await User.findOne({ _id: assignedStaffId, isActive: true }) : null;
+    if (assignedStaffId && !staff) throw new HttpError(400, 'Please choose an active staff member.');
+    if (PRIORITIES.includes(priority)) request.priority = priority;
     request.status = 'IN_PROGRESS';
-    if (assignedStaffId) {
-      const staffUser = await User.findById(assignedStaffId);
-      request.assignedStaff = assignedStaffId;
-      request.assignedStaffName = staffUser?.name || 'Staff Member';
+    if (staff) {
+      request.assignedStaff = staff._id as any;
+      request.assignedStaffName = staff.name;
     }
-    await request.save();
 
-    // Check if HousekeepingTask exists or create one
+    const isCleaning = /clean/i.test(request.item);
     let task = request.housekeepingTask ? await HousekeepingTask.findById(request.housekeepingTask) : null;
-    if (!task && request.room) {
-      const taskNumber = `HK-DISPATCH-${Date.now().toString().slice(-4)}`;
-      task = await HousekeepingTask.create({
-        taskNumber,
-        room: (request.room as any)?._id || request.room,
-        taskType: request.item.includes('Clean') ? 'STAYOVER_CLEAN' : 'TOUCH_UP',
-        priority: request.priority === 'URGENT' ? 'URGENT' : 'HIGH',
-        stage: assignedStaffId ? 'ASSIGNED' : 'DIRTY',
-        assignedStaff: assignedStaffId || undefined,
+    if (!task) {
+      task = new HousekeepingTask({
+        taskNumber: newCode('HK'),
+        room: request.room,
+        taskType: isCleaning ? 'STAYOVER_CLEAN' : 'TOUCH_UP',
         guestServiceRequest: request._id,
-        notes: `Front Desk dispatched to Housekeeping: ${request.item}. Notes: ${staffNotes || request.specialInstructions || 'None'}`
+        notes: `${request.item}${request.specialInstructions ? `. Guest: ${request.specialInstructions}` : ''}`
       });
-      request.housekeepingTask = task._id;
-      await request.save();
-    } else if (task) {
-      task.stage = assignedStaffId ? 'ASSIGNED' : 'CLEANING';
-      if (assignedStaffId) task.assignedStaff = assignedStaffId;
-      if (staffNotes) task.notes = (task.notes ? task.notes + ' | ' : '') + staffNotes;
-      await task.save();
     }
+    task.priority = request.priority;
+    if (staff) task.assignedStaff = staff._id as any;
+    if (staff && task.stage === 'DIRTY') task.stage = 'ASSIGNED';
+    if (staffNotes) task.notes = [task.notes, `Reception: ${staffNotes}`].filter(Boolean).join(' | ');
+    await task.save();
 
-    // Mark room cleanStatus as DIRTY if cleaning is requested
-    if (request.item.includes('Clean') && request.room) {
-      await Room.findByIdAndUpdate((request.room as any)?._id || request.room, { cleanStatus: 'DIRTY' });
-    }
+    request.housekeepingTask = task._id as any;
+    await request.save();
 
     await logAuditAction(
       req,
       'DISPATCH_GUEST_REQUEST',
       'GuestServiceRequest',
-      request._id.toString(),
-      `Reception dispatched request "${request.item}" for Room ${request.roomNumber} to Housekeeping (Assigned: ${request.assignedStaffName || 'Team Queue'})`
+      String(request._id),
+      `Sent "${request.item}" for Room ${request.roomNumber} to ${staff?.name || 'the housekeeping team'}`
     );
-
     res.json({
-      message: `Request for Room ${request.roomNumber} dispatched to Housekeeping successfully!`,
+      message: `Sent to ${staff?.name || 'the housekeeping team'}: "${request.item}" for Room ${request.roomNumber}.`,
       request,
       task
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const updateGuestRequestStatus = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
     const { status } = req.body;
-
-    const request = await GuestServiceRequest.findById(id).populate('room');
-    if (!request) {
-      res.status(404).json({ error: 'Guest service request not found' });
-      return;
+    if (!['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].includes(status)) {
+      throw new HttpError(400, 'Unknown request status.');
     }
+    const request = await GuestServiceRequest.findById(req.params.id);
+    if (!request) throw new HttpError(404, 'Guest request not found.');
 
     request.status = status;
-    if (status === 'COMPLETED') {
+    if (status === 'COMPLETED' || status === 'CANCELLED') {
       request.completedAt = new Date();
-      request.completedBy = req.user?._id;
-
+      request.completedBy = req.user?._id as any;
       if (request.housekeepingTask) {
-        await HousekeepingTask.findByIdAndUpdate(request.housekeepingTask, {
-          stage: 'READY',
-          completedAt: new Date()
-        });
+        await HousekeepingTask.updateOne(
+          { _id: request.housekeepingTask, stage: { $ne: 'READY' } },
+          { stage: 'READY', completedAt: new Date() }
+        );
       }
-      if (request.room && request.category === 'HOUSEKEEPING') {
-        await Room.findByIdAndUpdate((request.room as any)?._id || request.room, { cleanStatus: 'CLEAN' });
+      if (status === 'COMPLETED' && request.category === 'HOUSEKEEPING' && /clean/i.test(request.item)) {
+        await Room.updateOne({ _id: request.room }, { cleanStatus: 'CLEAN' });
       }
     }
     await request.save();
 
-    res.json({ message: `Request status updated to ${status}`, request });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-};
-
-export const sendRoomPasscodeEmail = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { roomNumber } = req.params;
-    const { customEmail, clientUrl: reqClientUrl } = req.body;
-
-    const room = await Room.findOne({ roomNumber }).populate('roomType');
-    if (!room || !room.currentStay) {
-      res.status(400).json({ error: 'Room is not currently occupied with an active stay.' });
-      return;
-    }
-
-    const stay = await Stay.findById(room.currentStay).populate('guest').populate('roomType');
-    if (!stay || stay.status !== 'IN_HOUSE') {
-      res.status(400).json({ error: 'No active in-house stay found for this room.' });
-      return;
-    }
-
-    // Ensure passcode exists
-    if (!stay.guestAccessCode) {
-      stay.guestAccessCode = Math.floor(100000 + Math.random() * 900000).toString();
-      stay.guestAccessCodeExpiresAt = stay.scheduledCheckOut;
-      await stay.save();
-    }
-
-    let recipientEmail = customEmail || (stay.guest as any)?.email;
-    let guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name;
-
-    if (!recipientEmail && stay.guest) {
-      const gDoc: any = await Guest.findById((stay.guest as any)._id || stay.guest);
-      if (gDoc) {
-        recipientEmail = gDoc.email;
-        if (!guestName) {
-          guestName = gDoc.fullName || `${gDoc.firstName || ''} ${gDoc.lastName || ''}`.trim();
-        }
-      }
-    }
-
-    if (!recipientEmail) {
-      res.status(400).json({ error: 'No email address associated with this guest. Please provide an email address.' });
-      return;
-    }
-
-    // Determine client URL - always ensure guest portal links route to live production website, never localhost
-    const callerOrigin = reqClientUrl || req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : undefined);
-    let effectiveClientUrl = callerOrigin || process.env.CLIENT_URL || 'https://grand-view-hotel.onrender.com';
-    if (!effectiveClientUrl || effectiveClientUrl.includes('localhost') || effectiveClientUrl.includes('127.0.0.1')) {
-      effectiveClientUrl = 'https://grand-view-hotel.onrender.com';
-    }
-
-    const settings = await HotelSettings.findOne();
-    const emailResult = await EmailService.sendInRoomPasscodeEmail({
-      toEmail: recipientEmail,
-      guestName: guestName || 'Valued Guest',
-      roomNumber: room.roomNumber,
-      roomType: (stay.roomType as any)?.name || 'Suite',
-      passcode: stay.guestAccessCode,
-      checkOutDate: stay.scheduledCheckOut,
-      wifiSsid: (settings as any)?.wifiSsid || 'GrandView_Guest_5G',
-      wifiPassword: (settings as any)?.wifiPassword || 'WelcomeGrandView2026',
-      hotelPhone: (settings as any)?.phone || '+251 11 661 8000',
-      clientUrl: effectiveClientUrl
-    });
-
-    res.json({
-      status: emailResult.success ? 'success' : 'warning',
-      emailDelivered: emailResult.success,
-      message: emailResult.success
-        ? `Passcode [${stay.guestAccessCode}] successfully emailed to ${recipientEmail}!`
-        : `In-room passcode is [${stay.guestAccessCode}]. (Cloud email notice: Render free tier blocks outbound SMTP ports 25/465/587. Configure RESEND_API_KEY in Render to enable cloud emails).`,
-      email: recipientEmail,
-      passcode: stay.guestAccessCode,
-      previewUrl: emailResult.previewUrl,
-      isSandbox: emailResult.isSandbox
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    await logAuditAction(req, 'UPDATE_GUEST_REQUEST', 'GuestServiceRequest', String(request._id), `"${request.item}" for Room ${request.roomNumber}: ${status}`);
+    res.json({ message: `Request for Room ${request.roomNumber} is ${status.replace('_', ' ').toLowerCase()}.`, request });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
 export const getCheckOutSummary = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { stayId } = req.params;
-    const stay = await Stay.findById(stayId)
+    const stay = await Stay.findById(req.params.stayId)
       .populate('guest')
       .populate('room')
       .populate('roomType')
       .populate('reservation');
+    if (!stay) throw new HttpError(404, 'Stay not found.');
 
-    if (!stay) {
-      res.status(404).json({ error: 'Stay not found' });
-      return;
-    }
-
-    let folio: any = await Folio.findById(stay.folio).populate('payments');
-    if (folio) {
-      folio = await FolioService.recalculateFolio(folio._id);
-      folio = await Folio.findById(folio._id).populate('payments');
-    }
-
-    // Retrieve any restaurant orders associated with this stay or room
-    const { RestaurantOrder } = await import('../models/index.js');
-    const restaurantOrders = await RestaurantOrder.find({
-      $or: [
-        { stay: stay._id },
-        { room: stay.room?._id, createdAt: { $gte: stay.checkInTime } }
-      ]
-    }).sort({ createdAt: -1 });
+    if (stay.folio) await FolioService.recalculateFolio(stay.folio);
+    const [folio, restaurantOrders] = await Promise.all([
+      Folio.findById(stay.folio).populate('payments'),
+      RestaurantOrder.find({ stay: stay._id }).sort({ createdAt: -1 })
+    ]);
+    const openOrders = restaurantOrders.filter((order) => ['NEW', 'PREPARING', 'READY'].includes(order.status));
 
     res.json({
       status: 'success',
@@ -1029,11 +573,11 @@ export const getCheckOutSummary = async (req: AuthenticatedRequest, res: Respons
         reservation: stay.reservation,
         folio,
         restaurantOrders,
+        openOrdersCount: openOrders.length,
         balanceDue: folio?.balance || 0
       }
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error) {
+    sendError(res, error);
   }
 };
-

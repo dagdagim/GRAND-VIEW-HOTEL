@@ -1,278 +1,219 @@
-import React, { useState, useEffect } from 'react';
-import { Users, Search, Award, Star, Phone, Mail, History, Eye, UserCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Search, Users } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
-import { useCurrency } from '../../context/CurrencyContext';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { inputClass, PageHeader, Pager } from '../../components/common/Form';
+import { EmptyState, ErrorState, LoadingRows } from '../../components/common/PageStates';
+import { formatShortDay, formatDay } from '../../lib/dates';
+import { errorMessage } from '../../lib/errors';
+import { guestName, readable } from '../../lib/labels';
+import { birr } from '../../lib/money';
 import api from '../../api/client';
 
-export const PmsGuestsPage: React.FC = () => {
-  const { formatPrice } = useCurrency();
+const PAGE_SIZE = 25;
+const LEVELS = ['STANDARD', 'SILVER', 'GOLD', 'PLATINUM'];
+const LEVEL_STYLE: Record<string, string> = {
+  SILVER: 'bg-slate-200 text-slate-800',
+  GOLD: 'bg-gold-100 text-gold-800',
+  PLATINUM: 'bg-navy-900 text-white'
+};
 
-  const [guests, setGuests] = useState<any[]>([]);
-  const [totalCount, setTotalCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [vipFilter, setVipFilter] = useState<string>('ALL');
+/** Walk-in guests without an email get a placeholder address, which staff should not see. */
+const emailOf = (guest: any): string => (guest?.email?.endsWith('@hotel.guest') ? '' : guest?.email || '');
 
-  // Guest Profile Modal
-  const [selectedGuestProfile, setSelectedGuestProfile] = useState<any | null>(null);
-  const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
-  const [loadingProfile, setLoadingProfile] = useState<boolean>(false);
+const Level: React.FC<{ level: string }> = ({ level }) =>
+  LEVEL_STYLE[level] ? (
+    <span className={`rounded px-2 py-0.5 text-xs font-semibold ${LEVEL_STYLE[level]}`}>{readable(level)}</span>
+  ) : null;
 
-  const fetchGuests = async () => {
-    setLoading(true);
+const GuestProfile: React.FC<{ id: string | null; onClose: () => void }> = ({ id, onClose }) => {
+  const [profile, setProfile] = useState<any>(null);
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    setProfile(null);
+    setError('');
     try {
-      const res = await api.get('/pms/guests', {
-        params: {
-          search: searchQuery,
-          vipLevel: vipFilter
-        }
-      });
-      setGuests(res.data.guests || []);
-      setTotalCount(res.data.total || 0);
-    } catch (e) {
-      console.error('Failed to load guests', e);
-    } finally {
-      setLoading(false);
+      setProfile((await api.get(`/pms/guests/${id}`)).data);
+    } catch (err) {
+      setError(errorMessage(err, 'The guest could not be opened.'));
     }
   };
 
   useEffect(() => {
-    fetchGuests();
-  }, [vipFilter]);
+    if (id) load();
+  }, [id]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchGuests();
-  };
+  const guest = profile?.guest;
+  return (
+    <Modal isOpen={!!id} onClose={onClose} title={guest ? guestName(guest) : 'Guest'} subtitle={guest?.nationality} maxWidth="2xl">
+      {error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : !guest ? (
+        <LoadingRows rows={4} />
+      ) : (
+        <div className="space-y-5">
+          <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
+            {[
+              ['Phone', guest.phone],
+              ['Email', emailOf(guest)],
+              [readable(guest.idType), ['PENDING-REG', 'WALK-IN'].includes(guest.idNumber) ? '' : guest.idNumber],
+              ['Stays', guest.totalStays || 0],
+              ['Spent in total', birr(guest.totalSpend)],
+              ['Guest level', readable(guest.vipLevel)]
+            ].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-slate-500">{label}</dt>
+                <dd className="break-words font-semibold text-slate-900">{value === '' || value === undefined ? 'Not given' : value}</dd>
+              </div>
+            ))}
+          </dl>
+          {guest.notes && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{guest.notes}</p>}
 
-  const handleViewProfile = async (guestId: string) => {
-    setLoadingProfile(true);
-    setProfileModalOpen(true);
+          <section>
+            <h3 className="mb-2 text-sm font-bold text-slate-900">Bookings</h3>
+            {profile.reservations.length === 0 ? (
+              <p className="text-sm text-slate-500">No bookings yet.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {profile.reservations.map((booking: any) => (
+                  <li key={booking._id}>
+                    <Link
+                      to={`/pms/reservations?booking=${booking._id}`}
+                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-slate-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium text-slate-900">
+                          {formatShortDay(booking.checkInDate)} to {formatDay(booking.checkOutDate)}
+                        </span>
+                        <span className="block truncate text-xs text-slate-500">
+                          {booking.assignedRoom ? `Room ${booking.assignedRoom.roomNumber}, ` : ''}
+                          {booking.roomType?.name}, {birr(booking.pricing?.total)}
+                        </span>
+                      </span>
+                      <StatusBadge status={booking.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+    </Modal>
+  );
+};
+
+export const PmsGuestsPage: React.FC = () => {
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [typed, setTyped] = useState('');
+  const [search, setSearch] = useState('');
+  const [vipLevel, setVipLevel] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError('');
     try {
-      const res = await api.get(`/pms/guests/${guestId}`);
-      setSelectedGuestProfile(res.data);
-    } catch (e) {
-      console.error('Failed to fetch guest profile', e);
-    } finally {
-      setLoadingProfile(false);
+      const params = { search: search || undefined, vipLevel, page, limit: PAGE_SIZE };
+      setResult((await api.get('/pms/guests', { params })).data);
+    } catch (err) {
+      setError(errorMessage(err, 'The guests could not be loaded.'));
     }
-  };
+  }, [search, vipLevel, page]);
 
-  const getVipBadge = (level: string) => {
-    switch (level) {
-      case 'PLATINUM':
-        return 'bg-purple-100 text-purple-800 border-purple-300 font-bold';
-      case 'GOLD':
-        return 'bg-amber-100 text-amber-800 border-amber-300 font-bold';
-      case 'SILVER':
-        return 'bg-slate-200 text-slate-800 border-slate-300 font-medium';
-      default:
-        return 'bg-slate-100 text-slate-600 border-slate-200';
-    }
-  };
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(typed.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [typed]);
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Users className="w-5 h-5 text-gold-dark" />
-            <h1 className="font-serif text-2xl font-bold text-slate-900">Guest Profiles & CRM</h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Lifetime guest records, VIP tier classifications, total stays, and historical folios.
-          </p>
-        </div>
+    <div className="space-y-5">
+      <PageHeader title="Guests" text={result ? `${result.total} guest${result.total === 1 ? '' : 's'}` : 'Everyone who has booked'} />
 
-        <div className="text-xs text-slate-500 font-semibold bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg">
-          Registered Profiles: <span className="text-slate-900 font-bold">{totalCount}</span>
-        </div>
-      </div>
-
-      {/* Search & VIP Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <form onSubmit={handleSearchSubmit} className="flex-1 relative">
-          <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Guest Name, Phone (+251...), Email, Passport / ID..."
-            className="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-24 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-gold/50 shadow-xs"
+            type="search"
+            aria-label="Search guests"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            placeholder="Name, phone, email or ID number"
+            className={`${inputClass} pl-9`}
           />
-          <button
-            type="submit"
-            className="absolute right-2 top-1.5 bg-slate-900 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider"
-          >
-            Search
-          </button>
-        </form>
-
+        </div>
         <select
-          value={vipFilter}
-          onChange={(e) => setVipFilter(e.target.value)}
-          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 shadow-xs"
+          aria-label="Guest level"
+          value={vipLevel}
+          onChange={(event) => {
+            setVipLevel(event.target.value);
+            setPage(1);
+          }}
+          className={`${inputClass} sm:w-48`}
         >
-          <option value="ALL">All VIP Tiers</option>
-          <option value="PLATINUM">PLATINUM Members</option>
-          <option value="GOLD">GOLD Members</option>
-          <option value="SILVER">SILVER Members</option>
-          <option value="STANDARD">STANDARD</option>
+          <option value="ALL">Any level</option>
+          {LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {readable(level)}
+            </option>
+          ))}
         </select>
       </div>
 
-      {/* Guest Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="p-16 text-center text-slate-400">Loading guest directory...</div>
-        ) : guests.length === 0 ? (
-          <div className="p-16 text-center text-slate-400">No guests found.</div>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+        {error ? (
+          <ErrorState message={error} onRetry={load} />
+        ) : !result ? (
+          <LoadingRows label="Loading guests" />
+        ) : result.guests.length === 0 ? (
+          <EmptyState icon={Users} title="No guests found" text="Try another name, phone or level." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="py-3 px-4">Guest Name</th>
-                  <th className="py-3 px-4">VIP Status</th>
-                  <th className="py-3 px-4">Phone</th>
-                  <th className="py-3 px-4">Email</th>
-                  <th className="py-3 px-4">Nationality</th>
-                  <th className="py-3 px-4">Total Stays</th>
-                  <th className="py-3 px-4">Lifetime Spend</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {guests.map((g) => (
-                  <tr key={g._id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4">
-                      <span className="font-serif font-bold text-slate-900 text-sm block">
-                        {g.fullName || `${g.firstName} ${g.lastName}`}
+          <>
+            <ul className="divide-y divide-slate-100">
+              {result.guests.map((guest: any) => (
+                <li key={guest._id}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(guest._id)}
+                    className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 px-4 py-3 text-left hover:bg-slate-50 md:grid-cols-[2fr_2fr_1fr_1fr]"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-slate-900">{guestName(guest)}</span>
+                        <Level level={guest.vipLevel} />
                       </span>
-                      <span className="text-[10px] text-slate-400">ID: {g.idNumber || 'N/A'}</span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded text-[10px] uppercase tracking-wider border ${getVipBadge(g.vipLevel)}`}>
-                        <Award className="w-3 h-3" />
-                        <span>{g.vipLevel}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-700">{g.phone}</td>
-                    <td className="py-3 px-4 text-slate-600 truncate max-w-[180px]">{g.email}</td>
-                    <td className="py-3 px-4 font-medium text-slate-700">{g.nationality || 'Ethiopian'}</td>
-                    <td className="py-3 px-4 font-bold text-slate-900">{g.totalStays || 0} stays</td>
-                    <td className="py-3 px-4 font-bold text-slate-900">{formatPrice(g.totalSpend || 0)}</td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => handleViewProfile(g._id)}
-                        className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Profile & Stays</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      <span className="block text-xs text-slate-500">{guest.nationality}</span>
+                    </span>
+                    <span className="hidden min-w-0 md:block">
+                      <span className="block text-sm text-slate-700">{guest.phone}</span>
+                      <span className="block truncate text-xs text-slate-500">{emailOf(guest)}</span>
+                    </span>
+                    <span className="text-right text-sm text-slate-700 md:text-left">
+                      {guest.totalStays || 0} stay{guest.totalStays === 1 ? '' : 's'}
+                    </span>
+                    <span className="hidden text-right text-sm font-semibold tabular-nums text-slate-900 md:block">
+                      {birr(guest.totalSpend)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <Pager page={page} pages={Math.ceil(result.total / PAGE_SIZE)} total={result.total} onPage={setPage} />
+          </>
         )}
       </div>
 
-      {/* GUEST PROFILE & LIFETIME STAY HISTORY MODAL */}
-      <Modal
-        isOpen={profileModalOpen}
-        onClose={() => setProfileModalOpen(false)}
-        title="Guest Lifetime Profile & Stay History"
-        maxWidth="2xl"
-      >
-        {loadingProfile ? (
-          <div className="p-10 text-center text-slate-400 text-xs">Loading profile history...</div>
-        ) : selectedGuestProfile ? (
-          <div className="space-y-5 text-xs">
-            {/* Header info */}
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-serif text-xl font-bold text-slate-900">
-                  {selectedGuestProfile.guest?.fullName}
-                </h3>
-                <span className="text-slate-500 text-xs">
-                  {selectedGuestProfile.guest?.nationality} • {selectedGuestProfile.guest?.email} • {selectedGuestProfile.guest?.phone}
-                </span>
-              </div>
-              <span className={`self-start sm:self-auto px-3 py-1 rounded text-xs font-bold uppercase border ${getVipBadge(selectedGuestProfile.guest?.vipLevel)}`}>
-                VIP: {selectedGuestProfile.guest?.vipLevel}
-              </span>
-            </div>
-
-            {/* Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="p-3 rounded-xl bg-white border border-slate-200">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Total Stays</span>
-                <span className="text-lg font-bold text-slate-900">{selectedGuestProfile.guest?.totalStays || 0}</span>
-              </div>
-              <div className="p-3 rounded-xl bg-white border border-slate-200">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Lifetime Revenue</span>
-                <span className="text-lg font-bold text-slate-900">{formatPrice(selectedGuestProfile.guest?.totalSpend || 0)}</span>
-              </div>
-              <div className="p-3 rounded-xl bg-white border border-slate-200 col-span-2 sm:col-span-1">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">ID / Passport</span>
-                <span className="text-sm font-semibold text-slate-800">{selectedGuestProfile.guest?.idNumber || 'On file'}</span>
-              </div>
-            </div>
-
-            {/* Stay History Table */}
-            <div>
-              <h4 className="font-bold text-slate-900 uppercase tracking-wider text-[11px] mb-2 flex items-center space-x-1.5">
-                <History className="w-4 h-4 text-gold-dark" />
-                <span>Historical Reservations & Stays</span>
-              </h4>
-
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[9px]">
-                    <tr>
-                      <th className="p-2.5">Booking #</th>
-                      <th className="p-2.5">Room Type</th>
-                      <th className="p-2.5">Check-in</th>
-                      <th className="p-2.5">Check-out</th>
-                      <th className="p-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {selectedGuestProfile.reservations?.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="p-4 text-center text-slate-400">No recorded stays yet</td>
-                      </tr>
-                    ) : (
-                      selectedGuestProfile.reservations?.map((r: any) => (
-                        <tr key={r._id}>
-                          <td className="p-2.5 font-mono font-semibold">#{r.bookingNumber}</td>
-                          <td className="p-2.5">{r.roomType?.name}</td>
-                          <td className="p-2.5">{new Date(r.checkInDate).toLocaleDateString()}</td>
-                          <td className="p-2.5">{new Date(r.checkOutDate).toLocaleDateString()}</td>
-                          <td className="p-2.5 font-bold uppercase text-[10px]">{r.status}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 text-right">
-              <button
-                type="button"
-                onClick={() => setProfileModalOpen(false)}
-                className="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </Modal>
+      <GuestProfile id={openId} onClose={() => setOpenId(null)} />
     </div>
   );
 };

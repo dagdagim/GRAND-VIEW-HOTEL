@@ -1,5 +1,7 @@
 import { Room, RoomType, Reservation, MaintenanceTicket } from '../models/index.js';
 import { Types } from 'mongoose';
+import { holdsRoom } from './roomService.js';
+import { addDays, hotelDay } from '../utils/hotelTime.js';
 
 export interface RoomTypeAvailability {
   roomTypeId: string;
@@ -21,6 +23,7 @@ export interface RoomTypeAvailability {
   totalRooms: number;
   availableRoomsCount: number;
   availableRoomIds: string[];
+  freeRoomIds: string[];
 }
 
 export class AvailabilityService {
@@ -54,7 +57,8 @@ export class AvailabilityService {
     const overlappingReservations = await Reservation.find({
       status: { $in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
       checkInDate: { $lt: checkOut },
-      checkOutDate: { $gt: checkIn }
+      checkOutDate: { $gt: checkIn },
+      ...holdsRoom()
     });
 
     const bookedRoomIds = new Set<string>();
@@ -110,7 +114,8 @@ export class AvailabilityService {
         images: rt.images,
         totalRooms: roomsForType.length,
         availableRoomsCount: netAvailableCount,
-        availableRoomIds: availableRooms.slice(0, netAvailableCount).map(r => r._id.toString())
+        availableRoomIds: availableRooms.slice(0, netAvailableCount).map(r => r._id.toString()),
+        freeRoomIds: availableRooms.map(r => r._id.toString())
       });
     }
 
@@ -144,7 +149,8 @@ export class AvailabilityService {
       assignedRoom: roomId,
       status: { $in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
       checkInDate: { $lt: checkOutDate },
-      checkOutDate: { $gt: checkInDate }
+      checkOutDate: { $gt: checkInDate },
+      ...holdsRoom()
     };
 
     if (excludeReservationId) {
@@ -156,26 +162,24 @@ export class AvailabilityService {
   }
 
   /**
-   * Find first available room for a room type and date range
+   * Find a free room of a type for the dates. Uses the same count guests see when searching, so
+   * reservations still waiting for a room number are respected.
    */
   public static async findAvailableRoomForType(
     roomTypeId: string,
     checkInDate: Date,
     checkOutDate: Date
   ): Promise<string | null> {
-    const rooms = await Room.find({
-      roomType: roomTypeId,
-      isActive: true,
-      status: { $nin: ['OUT_OF_SERVICE', 'MAINTENANCE'] }
-    }).sort({ roomNumber: 1 });
+    const types = await this.getAvailabilityForDateRange(checkInDate, checkOutDate, 1);
+    const type = types.find(t => t.roomTypeId === String(roomTypeId));
+    if (!type || type.availableRoomsCount === 0) return null;
 
-    for (const room of rooms) {
-      const isFree = await this.isRoomAvailable(room._id.toString(), checkInDate, checkOutDate);
-      if (isFree) {
-        return room._id.toString();
-      }
+    const rooms = await Room.find({ _id: { $in: type.freeRoomIds } }).sort({ roomNumber: 1 });
+    // For an arrival today, prefer a room that is ready over one a guest is still leaving
+    if (checkInDate < addDays(hotelDay(), 1)) {
+      const rank = (status: string) => (status === 'AVAILABLE' ? 0 : status === 'OCCUPIED' ? 2 : 1);
+      rooms.sort((a, b) => rank(a.status) - rank(b.status));
     }
-
-    return null;
+    return rooms.length ? String(rooms[0]._id) : null;
   }
 }
