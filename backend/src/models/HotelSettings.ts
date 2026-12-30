@@ -27,6 +27,12 @@ export interface IHotelSettings extends Document {
     cancellationPolicy: string;
     maxGuestsPerBooking: number;
   };
+  /** What a guest pays when a confirmed booking is cancelled late or the guest never arrives. */
+  cancellation: {
+    freeHours: number; // free until this many hours before check-in time
+    lateFeeNights: number;
+    noShowFeeNights: number;
+  };
   finance: {
     currency: string; // "ETB"
     currencySymbol: string; // "ETB"
@@ -79,6 +85,11 @@ const HotelSettingsSchema = new Schema<IHotelSettings>(
         default: 'Free cancellation up to 48 hours prior to arrival date. Late cancellations or no-shows incur 1 night room charge.' 
       },
       maxGuestsPerBooking: { type: Number, default: 8 }
+    },
+    cancellation: {
+      freeHours: { type: Number, default: 48, min: 0 },
+      lateFeeNights: { type: Number, default: 1, min: 0 },
+      noShowFeeNights: { type: Number, default: 1, min: 0 }
     },
     finance: {
       currency: { type: String, default: 'ETB' },

@@ -30,6 +30,8 @@ const PmsHousekeepingPage = lazy(() => import('./pages/pms/PmsHousekeepingPage')
 const PmsMaintenancePage = lazy(() => import('./pages/pms/PmsMaintenancePage').then((m) => ({ default: m.PmsMaintenancePage })));
 const PmsRestaurantPage = lazy(() => import('./pages/pms/PmsRestaurantPage').then((m) => ({ default: m.PmsRestaurantPage })));
 const PmsBillingPage = lazy(() => import('./pages/pms/PmsBillingPage').then((m) => ({ default: m.PmsBillingPage })));
+const PmsCashierPage = lazy(() => import('./pages/pms/PmsCashierPage').then((m) => ({ default: m.PmsCashierPage })));
+const PmsNightAuditPage = lazy(() => import('./pages/pms/PmsNightAuditPage').then((m) => ({ default: m.PmsNightAuditPage })));
 const PmsReportsPage = lazy(() => import('./pages/pms/PmsReportsPage').then((m) => ({ default: m.PmsReportsPage })));
 const PmsStaffPage = lazy(() => import('./pages/pms/PmsStaffPage').then((m) => ({ default: m.PmsStaffPage })));
 const PmsSettingsPage = lazy(() => import('./pages/pms/PmsSettingsPage').then((m) => ({ default: m.PmsSettingsPage })));
@@ -121,6 +123,8 @@ export const App: React.FC = () => {
                 <Route path="/pms/maintenance" element={<PmsMaintenancePage />} />
                 <Route path="/pms/restaurant" element={<PmsRestaurantPage />} />
                 <Route path="/pms/billing" element={<PmsBillingPage />} />
+                <Route path="/pms/cashier" element={<PmsCashierPage />} />
+                <Route path="/pms/night-audit" element={<PmsNightAuditPage />} />
                 <Route path="/pms/reports" element={<PmsReportsPage />} />
                 <Route path="/pms/staff" element={<PmsStaffPage />} />
                 <Route path="/pms/settings" element={<PmsSettingsPage />} />

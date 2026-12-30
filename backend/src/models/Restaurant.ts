@@ -105,6 +105,8 @@ export interface IRestaurantOrder extends Document {
   serverStaff?: Types.ObjectId;
   notes?: string;
   paidAt?: Date;
+  /** Staff member who took the money, for their cashier shift. */
+  paidTo?: Types.ObjectId;
   estimatedReadyMinutes?: number;
   estimatedReadyAt?: Date;
   createdAt: Date;
@@ -150,6 +152,7 @@ const RestaurantOrderSchema = new Schema<IRestaurantOrder>(
     serverStaff: { type: Schema.Types.ObjectId, ref: 'User' },
     notes: String,
     paidAt: Date,
+    paidTo: { type: Schema.Types.ObjectId, ref: 'User' },
     estimatedReadyMinutes: { type: Number, default: 20 },
     estimatedReadyAt: { type: Date }
   },

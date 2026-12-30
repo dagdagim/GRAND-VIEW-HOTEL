@@ -109,7 +109,7 @@ export const PmsReportsPage: React.FC = () => {
         <>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard title="Sales" value={birr(summary.totalRevenue)} subtext="Before VAT, service charge and discounts" icon={TrendingUp} />
-            <StatCard title="Payments received" value={birr(summary.paymentsReceived)} subtext="VAT and service charge included" icon={Wallet} />
+            <StatCard title="Payments received" value={birr(summary.paymentsReceived)} subtext={summary.refundsGiven > 0 ? `After ${birr(summary.refundsGiven)} in refunds` : 'VAT and service charge included'} icon={Wallet} />
             <StatCard
               title="Occupancy"
               value={`${summary.occupancyRate}%`}

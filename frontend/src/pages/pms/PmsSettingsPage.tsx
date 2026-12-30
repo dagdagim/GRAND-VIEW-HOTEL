@@ -9,7 +9,7 @@ import api from '../../api/client';
 const SECTIONS: {
   title: string;
   text: string;
-  fields: { path: string; label: string; type?: string; hint?: string; wide?: boolean; long?: boolean; percent?: boolean; required?: boolean }[];
+  fields: { path: string; label: string; type?: string; hint?: string; wide?: boolean; long?: boolean; percent?: boolean; count?: boolean; required?: boolean }[];
 }[] = [
   {
     title: 'Hotel',
@@ -32,6 +32,15 @@ const SECTIONS: {
       { path: 'operational.checkOutTime', label: 'Check-out until', type: 'time' },
       { path: 'operational.bookingPolicy', label: 'Booking rules', long: true, wide: true },
       { path: 'operational.cancellationPolicy', label: 'Cancellation rules', long: true, wide: true }
+    ]
+  },
+  {
+    title: 'Cancellation fees',
+    text: 'Suggested to staff when they cancel a booking or mark a no-show. Keep them the same as the cancellation rules above.',
+    fields: [
+      { path: 'cancellation.freeHours', label: 'Free until (hours before check-in time)', count: true, required: true, wide: true },
+      { path: 'cancellation.lateFeeNights', label: 'Late cancellation (nights to pay)', count: true, required: true, hint: '0 means no fee' },
+      { path: 'cancellation.noShowFeeNights', label: 'No-show (nights to pay)', count: true, required: true, hint: '0 means no fee' }
     ]
   },
   {
@@ -92,7 +101,8 @@ export const PmsSettingsPage: React.FC = () => {
       const keys = field.path.split('.');
       const last = keys.pop()!;
       const parent = keys.reduce((target, key) => (target[key] ||= {}), body);
-      parent[last] = field.percent ? Number(values![field.path]) / 100 : values![field.path];
+      const value = values![field.path];
+      parent[last] = field.percent ? Number(value) / 100 : field.count ? Number(value) : value;
     }
     setBusy(true);
     try {
@@ -147,6 +157,8 @@ export const PmsSettingsPage: React.FC = () => {
                         <textarea rows={3} {...props} />
                       ) : field.percent ? (
                         <input type="number" min={0} max={100} step="0.01" {...props} />
+                      ) : field.count ? (
+                        <input type="number" min={0} step={1} {...props} />
                       ) : (
                         <input type={field.type || 'text'} {...props} />
                       )}

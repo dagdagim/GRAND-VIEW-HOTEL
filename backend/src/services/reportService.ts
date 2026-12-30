@@ -1,4 +1,5 @@
-import { Folio, Payment, Reservation, RestaurantOrder, Room, RoomType, Stay } from '../models/index.js';
+import { Folio, Reservation, RestaurantOrder, Room, RoomType, Stay } from '../models/index.js';
+import { moneyMoves } from './cashService.js';
 import { addDays, dayKey, dayStart, hotelDay } from '../utils/hotelTime.js';
 import { round2 } from '../utils/pricing.js';
 
@@ -28,7 +29,7 @@ export const buildReport = async (from: Date, to: Date) => {
   const end = addDays(to, 1);
   const moments = { $gte: dayStart(from), $lt: dayStart(end) };
 
-  const [totalRooms, roomTypes, stays, orders, folios, payments, reservations] = await Promise.all([
+  const [totalRooms, roomTypes, stays, orders, folios, moves, reservations] = await Promise.all([
     Room.countDocuments({ isActive: true }),
     RoomType.find(),
     Stay.find({
@@ -40,7 +41,7 @@ export const buildReport = async (from: Date, to: Date) => {
       $or: [{ status: 'PAID' }, { chargedToRoom: true, status: { $ne: 'CANCELLED' } }]
     }).select('subtotal createdAt'),
     Folio.find({ 'items.date': moments }).select('items'),
-    Payment.find({ status: 'PAID', paidAt: moments }).select('amount paymentMethod'),
+    moneyMoves(dayStart(from), dayStart(end)),
     Reservation.find({
       checkInDate: { $gte: from, $lt: end },
       status: { $in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] }
@@ -96,7 +97,7 @@ export const buildReport = async (from: Date, to: Date) => {
   const sources = new Map<string, number>();
   for (const { source } of reservations) sources.set(source, (sources.get(source) || 0) + 1);
   const methods = new Map<string, number>();
-  for (const { paymentMethod, amount } of payments) methods.set(paymentMethod, (methods.get(paymentMethod) || 0) + amount);
+  for (const { method, amount } of moves) methods.set(method, (methods.get(method) || 0) + amount);
 
   return {
     totalRooms,
@@ -109,7 +110,8 @@ export const buildReport = async (from: Date, to: Date) => {
       fbRevenue: round2(sum('fbRevenue')),
       otherRevenue: round2(sum('otherRevenue')),
       totalRevenue: round2(roomRevenue + sum('fbRevenue') + sum('otherRevenue')),
-      paymentsReceived: round2(payments.reduce((total, payment) => total + payment.amount, 0)),
+      paymentsReceived: round2(moves.reduce((total, move) => total + move.amount, 0)),
+      refundsGiven: round2(moves.reduce((total, move) => total - Math.min(0, move.amount), 0)),
       totalBookings: reservations.length,
       avgLengthOfStay: reservations.length
         ? Math.round((reservations.reduce((total, item) => total + item.nights, 0) / reservations.length) * 10) / 10

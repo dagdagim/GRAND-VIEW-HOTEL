@@ -3,7 +3,7 @@ import { Guest, HotelSettings, Notification, Reservation, Room, RoomType } from 
 import { AvailabilityService } from '../services/availabilityService.js';
 import { EmailService } from '../services/emailService.js';
 import { FolioService } from '../services/folioService.js';
-import { createReservation, readStayDates } from '../services/reservationService.js';
+import { assertFits, createReservation, readStayDates } from '../services/reservationService.js';
 import { startBookingPayment } from './chapaController.js';
 import { HttpError, sendError } from '../utils/http.js';
 
@@ -111,9 +111,7 @@ export const createBooking = async (req: Request, res: Response): Promise<void> 
 
     const adults = Math.max(1, Math.floor(Number(req.body.adults)) || 1);
     const children = Math.max(0, Math.floor(Number(req.body.children)) || 0);
-    if (adults > roomType.maxAdults || adults + children > roomType.maxOccupancy) {
-      throw new HttpError(400, `${roomType.name} takes up to ${roomType.maxAdults} adults and ${roomType.maxOccupancy} people in total. Please choose a larger room or book two rooms.`);
-    }
+    assertFits(roomType, adults, children);
 
     let guest = await Guest.findOne({ email });
     if (guest) {

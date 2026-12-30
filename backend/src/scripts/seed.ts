@@ -10,6 +10,9 @@ import {
   Stay, 
   Folio, 
   Payment, 
+  Refund, 
+  CashierShift, 
+  NightAudit, 
   HousekeepingTask, 
   MaintenanceTicket, 
   RestaurantCategory, 
@@ -45,6 +48,9 @@ async function seed() {
     MenuItem.deleteMany({}),
     RestaurantTable.deleteMany({}),
     RestaurantOrder.deleteMany({}),
+    Refund.deleteMany({}),
+    CashierShift.deleteMany({}),
+    NightAudit.deleteMany({}),
     AuditLog.deleteMany({}),
     Notification.deleteMany({})
   ]);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BedDouble, Bell, LogIn, LogOut, Plus, RefreshCw } from 'lucide-react';
+import { BedDouble, Bell, CalendarPlus, LogIn, LogOut, Plus, RefreshCw } from 'lucide-react';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Button, FilterTabs, PageHeader } from '../../components/common/Form';
 import { EmptyState, ErrorState, LoadingCards } from '../../components/common/PageStates';
@@ -9,6 +9,7 @@ import { InRoomTentCardModal } from '../../components/pms/InRoomTentCardModal';
 import { CheckInModal } from '../../components/pms/frontdesk/CheckInModal';
 import { CheckOutModal } from '../../components/pms/frontdesk/CheckOutModal';
 import { DispatchModal } from '../../components/pms/frontdesk/DispatchModal';
+import { ChangeStayModal } from '../../components/pms/reservations/ChangeStayModal';
 import { RoomCard } from '../../components/pms/frontdesk/RoomCard';
 import { TransferModal } from '../../components/pms/frontdesk/TransferModal';
 import { WalkInModal } from '../../components/pms/frontdesk/WalkInModal';
@@ -55,6 +56,7 @@ export const PmsFrontDeskPage: React.FC = () => {
   const [checkInId, setCheckInId] = useState<string | null>(null);
   const [checkOutId, setCheckOutId] = useState<string | null>(null);
   const [transferRoom, setTransferRoom] = useState<any>(null);
+  const [extendId, setExtendId] = useState<string | null>(null);
   const [walkIn, setWalkIn] = useState<{ roomId: string } | null>(null);
   const [dispatchRequest, setDispatchRequest] = useState<any>(null);
   const [cardRoomNumber, setCardRoomNumber] = useState('');
@@ -133,6 +135,9 @@ export const PmsFrontDeskPage: React.FC = () => {
         >
           Refresh
         </Button>
+        <Button variant="secondary" icon={CalendarPlus} onClick={() => navigate('/pms/reservations?new=1')}>
+          New booking
+        </Button>
         <Button icon={Plus} onClick={() => setWalkIn({ roomId: '' })}>
           Walk-in guest
         </Button>
@@ -166,9 +171,16 @@ export const PmsFrontDeskPage: React.FC = () => {
                     )}
                     {booking.status === 'PENDING' && <p className="text-xs text-amber-700">Not confirmed or paid yet</p>}
                   </div>
-                  <Button small variant="success" onClick={() => setCheckInId(booking._id)}>
-                    Check in
-                  </Button>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                    {toDay(booking.checkInDate) < today && (
+                      <Button small variant="secondary" onClick={() => navigate(`/pms/reservations?booking=${booking._id}`)}>
+                        No-show or change
+                      </Button>
+                    )}
+                    <Button small variant="success" onClick={() => setCheckInId(booking._id)}>
+                      Check in
+                    </Button>
+                  </div>
                 </li>
               ))}
             </Panel>
@@ -185,9 +197,14 @@ export const PmsFrontDeskPage: React.FC = () => {
                       </p>
                     )}
                   </div>
-                  <Button small disabled={!stayOf(booking)} onClick={() => setCheckOutId(stayOf(booking))}>
-                    Check out
-                  </Button>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                    <Button small variant="secondary" onClick={() => setExtendId(booking._id)}>
+                      Extend
+                    </Button>
+                    <Button small disabled={!stayOf(booking)} onClick={() => setCheckOutId(stayOf(booking))}>
+                      Check out
+                    </Button>
+                  </div>
                 </li>
               ))}
             </Panel>
@@ -293,6 +310,7 @@ export const PmsFrontDeskPage: React.FC = () => {
                   onCheckIn={() => setCheckInId(room.currentReservation._id)}
                   onCheckOut={() => setCheckOutId(room.currentStay._id)}
                   onTransfer={() => setTransferRoom(room)}
+                  onExtend={() => setExtendId(room.currentStay.reservation._id)}
                   onRepair={() => navigate('/pms/maintenance')}
                   onRoomCard={() => setCardRoomNumber(room.roomNumber)}
                   onMarkReady={() =>
@@ -319,6 +337,7 @@ export const PmsFrontDeskPage: React.FC = () => {
         onClose={() => setWalkIn(null)}
         onDone={load}
       />
+      <ChangeStayModal reservationId={extendId} onClose={() => setExtendId(null)} onDone={load} />
       <DispatchModal request={dispatchRequest} onClose={() => setDispatchRequest(null)} onDone={load} />
       <InRoomTentCardModal isOpen={!!cardRoomNumber} onClose={() => setCardRoomNumber('')} roomNumber={cardRoomNumber} />
     </div>

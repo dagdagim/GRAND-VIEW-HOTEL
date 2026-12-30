@@ -1,10 +1,11 @@
 import { Response } from 'express';
-import { Folio, Payment, Reservation, Stay, HotelSettings } from '../models/index.js';
+import { Folio, Guest, Payment, Refund, Reservation, Stay, HotelSettings } from '../models/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { FolioService } from '../services/folioService.js';
 import { PaymentService } from '../services/paymentService.js';
 import { reservationSearch } from './pmsReservationController.js';
 import { HttpError, sendError } from '../utils/http.js';
+import { round2 } from '../utils/pricing.js';
 
 /** Bills, newest first, with search by guest, phone, booking, folio or room. */
 export const listFolios = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -14,6 +15,7 @@ export const listFolios = async (req: AuthenticatedRequest, res: Response): Prom
     const limit = 25;
     const filter: any = {};
     if (status === 'UNPAID') Object.assign(filter, { status: 'OPEN', balance: { $gt: 0 } });
+    else if (status === 'REFUND_DUE') filter.balance = { $lt: 0 };
     else if (status === 'IN_HOUSE') filter.stay = { $in: await Stay.find({ status: 'IN_HOUSE' }).distinct('_id') };
     else if (status && status !== 'ALL') filter.status = String(status);
 
@@ -71,7 +73,8 @@ export const getFolioDetails = async (req: AuthenticatedRequest, res: Response):
       return;
     }
 
-    res.json({ folio });
+    const refunds = await Refund.find({ folio: folio._id }).populate('processedBy', 'name').sort({ refundedAt: 1 });
+    res.json({ folio, refunds });
   } catch (error) {
     sendError(res, error);
   }
@@ -154,6 +157,72 @@ export const processPayment = async (req: AuthenticatedRequest, res: Response): 
     );
 
     res.json({ message: 'The payment was recorded.', payment, folio: refreshedFolio });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
+/**
+ * Give money back. Front desk staff may return what the guest paid too much; anything beyond that
+ * makes the bill unpaid again, so it needs a manager or an accountant.
+ */
+export const refundPayment = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id, paymentId } = req.params;
+    const { method, reference } = req.body;
+    const amount = round2(Number(req.body.amount) || 0);
+    const reason = String(req.body.reason || '').trim();
+
+    const payment = await Payment.findOne({ _id: paymentId, folio: id });
+    if (!payment) throw new HttpError(404, 'Payment not found.');
+    if (payment.status !== 'PAID') throw new HttpError(400, 'Only a payment that was received can be refunded.');
+    if (amount <= 0) throw new HttpError(400, 'Please enter the amount to give back.');
+    if (!reason) throw new HttpError(400, 'Please write why the money is given back.');
+    const left = round2(payment.amount - (payment.refundAmount || 0));
+    if (amount > left) throw new HttpError(400, `Only ETB ${left.toLocaleString('en-US')} of this payment is left to refund.`);
+    if (!['CASH', 'CREDIT_CARD', 'TELEBIRR', 'BANK_TRANSFER', 'CHAPA'].includes(method)) {
+      throw new HttpError(400, 'Please choose how the money goes back.');
+    }
+    if (method === 'CHAPA' && payment.paymentMethod !== 'CHAPA') {
+      throw new HttpError(400, 'Only a Chapa payment can go back through Chapa.');
+    }
+    if (method === 'CHAPA' && !String(reference || '').trim()) {
+      throw new HttpError(400, 'Please make the refund in your Chapa account first, then enter its reference here.');
+    }
+
+    const before = await FolioService.recalculateFolio(payment.folio);
+    const overpaid = Math.max(0, -before.balance);
+    const mayRefundAll = ['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT'].includes(req.user?.role || '');
+    if (amount > overpaid && !mayRefundAll) {
+      throw new HttpError(
+        403,
+        overpaid > 0
+          ? `Only ETB ${overpaid.toLocaleString('en-US')} is due back to the guest. A larger refund needs a manager.`
+          : 'Nothing is due back to the guest on this bill. A refund here needs a manager.'
+      );
+    }
+
+    const folio = await PaymentService.processRefund({
+      paymentId,
+      amount,
+      method,
+      reason,
+      reference: String(reference || '').trim() || undefined,
+      processedBy: req.user?._id
+    });
+    // Money returned after check-out no longer counts as spent by the guest
+    if (await Stay.exists({ folio: folio._id, status: 'CHECKED_OUT' })) {
+      await Guest.updateOne({ _id: folio.guest }, { $inc: { totalSpend: -amount } });
+    }
+
+    await logAuditAction(
+      req,
+      'REFUND_PAYMENT',
+      'Payment',
+      paymentId,
+      `Refunded ETB ${amount} (${method}) on bill ${folio.folioNumber}. Reason: ${reason}`
+    );
+    res.json({ message: `ETB ${amount.toLocaleString('en-US')} was refunded.`, folio });
   } catch (error) {
     sendError(res, error);
   }

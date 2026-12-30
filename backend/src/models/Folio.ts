@@ -8,6 +8,7 @@ export type FolioItemCategory =
   | 'LAUNDRY'
   | 'SPA'
   | 'TRANSPORT'
+  | 'CANCELLATION_FEE'
   | 'OTHER';
 
 export interface IFolioItem {
@@ -51,7 +52,7 @@ const FolioItemSchema = new Schema<IFolioItem>({
   date: { type: Date, default: Date.now },
   category: {
     type: String,
-    enum: ['ROOM_CHARGE', 'RESTAURANT', 'ROOM_SERVICE', 'MINIBAR', 'LAUNDRY', 'SPA', 'TRANSPORT', 'OTHER'],
+    enum: ['ROOM_CHARGE', 'RESTAURANT', 'ROOM_SERVICE', 'MINIBAR', 'LAUNDRY', 'SPA', 'TRANSPORT', 'CANCELLATION_FEE', 'OTHER'],
     required: true
   },
   description: { type: String, required: true },

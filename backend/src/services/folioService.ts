@@ -27,18 +27,15 @@ export class FolioService {
     const discountTotal = folio.discountTotal || 0;
     const grandTotal = Math.max(0, subtotal + taxTotal + serviceChargeTotal - discountTotal);
 
-    // Sum valid paid payments
-    const payments = await Payment.find({
-      folio: folio._id,
-      status: 'PAID'
-    });
-
-    let paidTotal = payments.reduce((acc, p) => acc + p.amount, 0);
+    // What the guest really paid: payments less what was given back
+    const payments = await Payment.find({ folio: folio._id, status: { $in: ['PAID', 'REFUNDED'] } });
+    const refunded = payments.reduce((sum, payment) => sum + (payment.refundAmount || 0), 0);
+    let paidTotal = payments.reduce((sum, payment) => sum + payment.amount, 0) - refunded;
 
     // Older walk-in deposits were written on the folio without a payment record, so the first
     // recalculation used to erase them. Give such a deposit its record instead.
     const unrecorded = round2((folio.paidTotal || 0) - paidTotal);
-    if (!folio.recalculatedAt && unrecorded > 0) {
+    if (!folio.recalculatedAt && refunded === 0 && unrecorded > 0) {
       const reservation = await Reservation.findById(folio.reservation).select('paymentMethod');
       const method = reservation?.paymentMethod;
       const deposit = await Payment.create({
@@ -64,8 +61,20 @@ export class FolioService {
     folio.paidTotal = Math.round(paidTotal * 100) / 100;
     folio.balance = balance;
 
-    if (folio.status === 'CLOSED') {
-      // A closed folio (cancelled booking) stays closed
+    const booking = await Reservation.findById(folio.reservation).select('status');
+    const hasEnded = booking?.status === 'CANCELLED' || booking?.status === 'NO_SHOW';
+    if (hasEnded) {
+      // The bill of a cancelled booking stays open only while a fee or a refund is due
+      if (folio.status !== 'CLOSED' && balance === 0) {
+        folio.status = 'CLOSED';
+        folio.closedAt = new Date();
+      } else if (folio.status === 'CLOSED' && balance < 0) {
+        folio.status = 'OPEN';
+      } else if (folio.status === 'SETTLED') {
+        folio.status = 'OPEN';
+      }
+    } else if (folio.status === 'CLOSED') {
+      // Closed by hand earlier: leave it
     } else if (balance <= 0 && paidTotal > 0) {
       folio.status = 'SETTLED';
     } else if (folio.status === 'SETTLED' && balance > 0) {
@@ -74,6 +83,15 @@ export class FolioService {
 
     folio.recalculatedAt = new Date();
     await folio.save();
+
+    const paymentStatus =
+      refunded > 0 && folio.paidTotal <= 0
+        ? 'REFUNDED'
+        : balance <= 0 && !(hasEnded && folio.paidTotal === 0)
+          ? 'PAID'
+          : folio.paidTotal > 0
+            ? 'PARTIAL'
+            : 'PENDING';
 
     // Also update reservation pricing summary
     await Reservation.findByIdAndUpdate(folio.reservation, {
@@ -84,7 +102,7 @@ export class FolioService {
       'pricing.total': folio.grandTotal,
       'pricing.paidAmount': folio.paidTotal,
       'pricing.balance': folio.balance,
-      paymentStatus: balance <= 0 ? 'PAID' : (paidTotal > 0 ? 'PARTIAL' : 'PENDING')
+      paymentStatus
     });
 
     return folio;

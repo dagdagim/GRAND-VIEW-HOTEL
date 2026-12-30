@@ -7,7 +7,18 @@ import { hotelDay, nightsBetween, parseStayDate } from '../utils/hotelTime.js';
 import { HttpError } from '../utils/http.js';
 import { getRates, priceOf } from '../utils/pricing.js';
 
-const MAX_NIGHTS = 90;
+export const MAX_NIGHTS = 90;
+
+/** Refuse more guests than the room type can take. */
+export const assertFits = (roomType: IRoomType, adults: number, children: number): void => {
+  if (!(adults >= 1) || !(children >= 0)) throw new HttpError(400, 'Please enter the number of guests.');
+  if (adults > roomType.maxAdults || adults + children > roomType.maxOccupancy) {
+    throw new HttpError(
+      400,
+      `${roomType.name} takes up to ${roomType.maxAdults} adults and ${roomType.maxOccupancy} people in total. Please choose a larger room or book two rooms.`
+    );
+  }
+};
 
 /** Read and check the dates of a new stay. */
 export const readStayDates = (checkIn: unknown, checkOut: unknown) => {

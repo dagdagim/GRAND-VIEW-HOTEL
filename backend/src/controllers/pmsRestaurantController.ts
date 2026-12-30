@@ -157,7 +157,8 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response): Pro
 };
 
 /** Move an order to a new status, with everything that must follow from it. */
-const applyOrderStatus = async (order: any, status: string, paymentMethod?: string): Promise<void> => {
+const applyOrderStatus = async (req: AuthenticatedRequest, order: any, status: string): Promise<void> => {
+  const { paymentMethod } = req.body;
   if (!ORDER_STATUSES.includes(status)) throw new HttpError(400, 'Unknown order status.');
   if (order.status === 'PAID' || order.status === 'CANCELLED') {
     throw new HttpError(400, `Order ${order.orderNumber} is already ${order.status.toLowerCase()}.`);
@@ -180,7 +181,10 @@ const applyOrderStatus = async (order: any, status: string, paymentMethod?: stri
       throw new HttpError(400, 'Please choose how the guest paid.');
     }
     order.paidAt = new Date();
-    if (!order.chargedToRoom) order.paymentMethod = paymentMethod;
+    if (!order.chargedToRoom) {
+      order.paymentMethod = paymentMethod;
+      order.paidTo = req.user?._id;
+    }
   }
 
   order.status = status;
@@ -192,7 +196,7 @@ export const updateOrderStatus = async (req: AuthenticatedRequest, res: Response
   try {
     const order = await RestaurantOrder.findById(req.params.id);
     if (!order) throw new HttpError(404, 'Order not found.');
-    await applyOrderStatus(order, req.body.status, req.body.paymentMethod);
+    await applyOrderStatus(req, order, req.body.status);
 
     await logAuditAction(req, 'UPDATE_ORDER_STATUS', 'RestaurantOrder', String(order._id), `Order ${order.orderNumber}: ${order.status}`);
     res.json({ message: `Order ${order.orderNumber} is ${order.status.toLowerCase()}.`, order });
@@ -316,7 +320,7 @@ export const batchUpdateRoomOrders = async (req: AuthenticatedRequest, res: Resp
 
     const updatedOrders = [];
     for (const order of orders) {
-      if (status) await applyOrderStatus(order, status, req.body.paymentMethod);
+      if (status) await applyOrderStatus(req, order, status);
       if (minutes) {
         const prepMin = Number(minutes);
         order.estimatedReadyMinutes = prepMin;

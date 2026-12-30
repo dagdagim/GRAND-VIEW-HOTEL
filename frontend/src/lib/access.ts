@@ -12,6 +12,8 @@ export const PAGE_ROLES: Record<string, UserRole[] | undefined> = {
   '/pms/maintenance': ['SUPER_ADMIN', 'HOTEL_MANAGER', 'MAINTENANCE', 'HOUSEKEEPING', 'RECEPTIONIST'],
   '/pms/restaurant': ['SUPER_ADMIN', 'HOTEL_MANAGER', 'RESTAURANT_STAFF'],
   '/pms/billing': ['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'],
+  '/pms/cashier': ['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT', 'RECEPTIONIST', 'RESTAURANT_STAFF'],
+  '/pms/night-audit': ['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'],
   '/pms/reports': ['SUPER_ADMIN', 'HOTEL_MANAGER', 'ACCOUNTANT'],
   '/pms/staff': ['SUPER_ADMIN', 'HOTEL_MANAGER'],
   '/pms/settings': ['SUPER_ADMIN', 'HOTEL_MANAGER'],

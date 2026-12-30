@@ -16,6 +16,15 @@ export const getRates = async (): Promise<Rates> => {
   };
 };
 
+/** The rates an existing price was made with, so later changes to a bill keep them. */
+export const ratesWithin = (price: { subtotal: number; tax: number; serviceCharge: number }): Rates =>
+  price.subtotal > 0
+    ? {
+        taxRate: Math.round((price.tax / price.subtotal) * 10_000) / 10_000,
+        serviceChargeRate: Math.round((price.serviceCharge / price.subtotal) * 10_000) / 10_000
+      }
+    : { taxRate: 0, serviceChargeRate: 0 };
+
 export const priceOf = (subtotalRaw: number, rates: Rates) => {
   const subtotal = round2(subtotalRaw);
   const tax = round2(subtotal * rates.taxRate);

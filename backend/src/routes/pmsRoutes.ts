@@ -12,6 +12,7 @@ import * as HousekeepingCtrl from '../controllers/pmsHousekeepingController.js';
 import * as MaintenanceCtrl from '../controllers/pmsMaintenanceController.js';
 import * as RestaurantCtrl from '../controllers/pmsRestaurantController.js';
 import * as ReportsCtrl from '../controllers/pmsReportsController.js';
+import * as CashCtrl from '../controllers/pmsCashController.js';
 import * as SettingsCtrl from '../controllers/pmsSettingsController.js';
 import { listStaffDirectory } from '../controllers/authController.js';
 
@@ -28,6 +29,7 @@ const billing = authorize('HOTEL_MANAGER', 'RECEPTIONIST', 'ACCOUNTANT');
 const finance = authorize('HOTEL_MANAGER', 'ACCOUNTANT');
 const rooms = authorize('HOTEL_MANAGER', 'RECEPTIONIST', 'HOUSEKEEPING', 'MAINTENANCE');
 const housekeeping = authorize('HOTEL_MANAGER', 'RECEPTIONIST', 'HOUSEKEEPING');
+const cashier = authorize('HOTEL_MANAGER', 'RECEPTIONIST', 'ACCOUNTANT', 'RESTAURANT_STAFF');
 const restaurant = authorize('HOTEL_MANAGER', 'RESTAURANT_STAFF');
 
 // ==================== DASHBOARD & REPORTS ====================
@@ -50,9 +52,13 @@ router.patch('/frontdesk/service-requests/:id/status', frontDesk, FrontDeskCtrl.
 
 // ==================== RESERVATIONS & TAPE CHART ====================
 router.get('/reservations', billing, ReservationCtrl.listReservations);
+router.get('/reservations/availability', frontDesk, ReservationCtrl.listAvailability);
 router.get('/reservations/:id', billing, ReservationCtrl.getReservationDetails);
+router.post('/reservations', frontDesk, ReservationCtrl.createStaffReservation);
 router.post('/reservations/walk-in', frontDesk, ReservationCtrl.createWalkInReservation);
+router.patch('/reservations/:id', frontDesk, ReservationCtrl.changeReservation);
 router.post('/reservations/:id/cancel', frontDesk, ReservationCtrl.cancelReservation);
+router.post('/reservations/:id/no-show', frontDesk, ReservationCtrl.markNoShow);
 router.get('/reservations/:id/available-rooms', frontDesk, ReservationCtrl.listRoomsForReservation);
 router.post('/reservations/:id/assign-room', frontDesk, ReservationCtrl.assignRoom);
 router.get('/calendar/tape-chart', frontDesk, TapeChartCtrl.getTapeChartData);
@@ -75,8 +81,18 @@ router.get('/folios', billing, FolioCtrl.listFolios);
 router.get('/folios/:id', billing, FolioCtrl.getFolioDetails);
 router.post('/folios/:id/charges', billing, FolioCtrl.addFolioCharge);
 router.post('/folios/:id/payments', billing, FolioCtrl.processPayment);
+router.post('/folios/:id/payments/:paymentId/refund', billing, FolioCtrl.refundPayment);
 router.post('/folios/:id/discount', finance, FolioCtrl.applyDiscount);
 router.get('/folios/:id/invoice', billing, FolioCtrl.getInvoice);
+
+// ==================== CASHIER SHIFTS & NIGHT AUDIT ====================
+router.get('/shifts/mine', cashier, CashCtrl.getMyShift);
+router.get('/shifts', cashier, CashCtrl.listShifts);
+router.get('/shifts/:id', cashier, CashCtrl.getShift);
+router.post('/shifts', cashier, CashCtrl.openShift);
+router.post('/shifts/:id/close', cashier, CashCtrl.closeShift);
+router.get('/night-audit', billing, CashCtrl.getNightAudit);
+router.post('/night-audit', billing, CashCtrl.closeHotelDay);
 
 // ==================== HOUSEKEEPING ====================
 router.get('/housekeeping/tasks', housekeeping, HousekeepingCtrl.listHousekeepingTasks);

@@ -33,7 +33,8 @@ export class AvailabilityService {
   public static async getAvailabilityForDateRange(
     checkInDate: Date,
     checkOutDate: Date,
-    guests: number = 1
+    guests: number = 1,
+    exceptReservationId?: string
   ): Promise<RoomTypeAvailability[]> {
     const checkIn = new Date(checkInDate);
     const checkOut = new Date(checkOutDate);
@@ -58,6 +59,7 @@ export class AvailabilityService {
       status: { $in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
       checkInDate: { $lt: checkOut },
       checkOutDate: { $gt: checkIn },
+      ...(exceptReservationId ? { _id: { $ne: exceptReservationId } } : {}),
       ...holdsRoom()
     });
 
@@ -168,13 +170,15 @@ export class AvailabilityService {
   public static async findAvailableRoomForType(
     roomTypeId: string,
     checkInDate: Date,
-    checkOutDate: Date
+    checkOutDate: Date,
+    exceptReservationId?: string,
+    avoidRoomIds: string[] = []
   ): Promise<string | null> {
-    const types = await this.getAvailabilityForDateRange(checkInDate, checkOutDate, 1);
+    const types = await this.getAvailabilityForDateRange(checkInDate, checkOutDate, 1, exceptReservationId);
     const type = types.find(t => t.roomTypeId === String(roomTypeId));
     if (!type || type.availableRoomsCount === 0) return null;
 
-    const rooms = await Room.find({ _id: { $in: type.freeRoomIds } }).sort({ roomNumber: 1 });
+    const rooms = await Room.find({ _id: { $in: type.freeRoomIds.filter((id) => !avoidRoomIds.includes(id)) } }).sort({ roomNumber: 1 });
     // For an arrival today, prefer a room that is ready over one a guest is still leaving
     if (checkInDate < addDays(hotelDay(), 1)) {
       const rank = (status: string) => (status === 'AVAILABLE' ? 0 : status === 'OCCUPIED' ? 2 : 1);

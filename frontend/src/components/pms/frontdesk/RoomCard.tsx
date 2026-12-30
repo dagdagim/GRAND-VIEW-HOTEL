@@ -12,6 +12,7 @@ interface Props {
   onCheckIn: () => void;
   onCheckOut: () => void;
   onTransfer: () => void;
+  onExtend: () => void;
   onMarkReady: () => void;
   onRepair: () => void;
   onRoomCard: () => void;
@@ -101,7 +102,7 @@ export const RoomCard: React.FC<Props> = (props) => {
         )}
       </div>
 
-      <div className="flex gap-1.5 border-t border-slate-100 pt-3">
+      <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">
         {room.status === 'AVAILABLE' && (
           <Button small variant="success" className="flex-1" onClick={props.onWalkIn}>
             Walk-in
@@ -114,11 +115,14 @@ export const RoomCard: React.FC<Props> = (props) => {
         )}
         {stay && (
           <>
-            <Button small className="flex-1" onClick={props.onCheckOut}>
+            <Button small className="basis-full whitespace-nowrap" onClick={props.onCheckOut}>
               Check out
             </Button>
-            <Button small variant="secondary" onClick={props.onTransfer}>
+            <Button small variant="secondary" className="flex-1" onClick={props.onTransfer}>
               Move
+            </Button>
+            <Button small variant="secondary" className="flex-1" onClick={props.onExtend}>
+              Extend
             </Button>
           </>
         )}

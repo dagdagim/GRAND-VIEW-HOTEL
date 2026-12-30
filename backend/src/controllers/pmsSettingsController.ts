@@ -35,6 +35,7 @@ const TEXT_FIELDS = [
   'operational.bookingPolicy',
   'operational.cancellationPolicy'
 ];
+const COUNT_FIELDS = ['cancellation.freeHours', 'cancellation.lateFeeNights', 'cancellation.noShowFeeNights'];
 const RATE_FIELDS = ['finance.taxRate', 'finance.serviceChargeRate'];
 
 export const updateHotelSettings = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -53,6 +54,13 @@ export const updateHotelSettings = async (req: AuthenticatedRequest, res: Respon
       const rate = Number(value);
       if (!(rate >= 0 && rate <= 1)) throw new HttpError(400, 'Tax and service charge must be between 0% and 100%.');
       settings.set(path, rate);
+    }
+    for (const path of COUNT_FIELDS) {
+      const value = sent(path);
+      if (value === undefined) continue;
+      const count = Number(value);
+      if (!Number.isInteger(count) || count < 0) throw new HttpError(400, 'Hours and nights must be whole numbers, 0 or more.');
+      settings.set(path, count);
     }
     if (!settings.hotelName) throw new HttpError(400, 'Please fill in the hotel name.');
     await settings.save();

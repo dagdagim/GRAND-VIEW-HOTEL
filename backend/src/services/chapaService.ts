@@ -155,7 +155,8 @@ export class ChapaService {
     const payment = await Payment.findOne({ transactionId: txRef, paymentMethod: 'CHAPA' });
     if (!payment) return { verified: false, message: 'We could not find this payment.' };
 
-    if (payment.status !== 'PAID') {
+    // A refunded payment was paid once, so it must not be recorded again
+    if (payment.status !== 'PAID' && payment.status !== 'REFUNDED') {
       const { success, data } = await this.verifyTransaction(txRef);
       if (!success || String(data?.status).toLowerCase() !== 'success') {
         return { verified: false, message: 'Chapa has not confirmed this payment yet.' };
@@ -169,7 +170,7 @@ export class ChapaService {
       }
 
       const recorded = await Payment.findOneAndUpdate(
-        { _id: payment._id, status: { $ne: 'PAID' } },
+        { _id: payment._id, status: { $nin: ['PAID', 'REFUNDED'] } },
         {
           $set: {
             status: 'PAID',
@@ -221,8 +222,8 @@ export class ChapaService {
             )) || undefined;
           if (!reservation.assignedRoom) note = ' No room of this type is free: please assign a room by hand.';
         }
-      } else if (reservation.status === 'CANCELLED') {
-        note = ' This booking was already cancelled: the payment must be refunded.';
+      } else if (reservation.status === 'CANCELLED' || reservation.status === 'NO_SHOW') {
+        note = ' This booking had already ended: please refund the payment on the Billing page.';
       }
       await reservation.save();
     }

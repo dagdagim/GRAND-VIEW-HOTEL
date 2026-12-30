@@ -11,7 +11,9 @@ import {
   Wrench, 
   UtensilsCrossed, 
   Receipt, 
-  BarChart3, 
+  BarChart3,
+  MoonStar,
+  Wallet, 
   UserCog, 
   Settings, 
   ScrollText, 
@@ -206,6 +208,16 @@ export const PmsLayout: React.FC<PmsLayoutProps> = ({ children }) => {
           name: 'Billing & Folios', 
           path: '/pms/billing', 
           icon: Receipt
+        },
+        { 
+          name: 'Cashier Shift', 
+          path: '/pms/cashier', 
+          icon: Wallet
+        },
+        { 
+          name: 'Night Audit', 
+          path: '/pms/night-audit', 
+          icon: MoonStar
         },
         { 
           name: 'Reports & Analytics', 
