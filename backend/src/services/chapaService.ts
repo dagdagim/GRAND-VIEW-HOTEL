@@ -24,7 +24,9 @@ export interface InitializeChapaParams {
 
 export class ChapaService {
   private static getSecretKey(): string {
-    return process.env.CHAPA_SECRET_KEY || 'CHASECK_TEST-EzF8SkHTiEva3p8xXcwKREFNpIHCq5hu';
+    const key = process.env.CHAPA_SECRET_KEY;
+    if (!key) throw new Error('CHAPA_SECRET_KEY is missing.');
+    return key;
   }
 
   private static getInitializeUrl(): string {
