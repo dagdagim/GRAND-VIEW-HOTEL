@@ -40,6 +40,10 @@ import { priceOf, round2 } from '../utils/pricing.js';
 /*
  * Fills the database with a demo hotel. EVERYTHING that is in it is deleted first, so this only
  * runs against a database on this computer, unless --delete-everything is added.
+ *
+ * With --setup it prepares a real hotel instead: settings, room types, rooms, menu, tables and one
+ * administrator (ADMIN_EMAIL and ADMIN_PASSWORD). No guests, no bookings. It deletes nothing and only
+ * works on a database without staff.
  */
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -100,15 +104,24 @@ const DEMO_STAFF: (Pick<typeof users.$inferInsert, 'name' | 'email' | 'role' | '
 /** The moment at an hour of a hotel day. */
 const at = (day: Date, hour: number): Date => new Date(dayStart(day).getTime() + hour * HOUR_MS);
 
-const seed = () =>
+type Staff = (typeof DEMO_STAFF)[number];
+
+const deleteEverything = async (): Promise<void> => {
+  const everyTable = Object.values(tables).filter((table) => is(table, PgTable));
+  await db().execute(
+    sql`truncate table ${sql.join(
+      everyTable.map((table) => sql.identifier(getTableName(table as PgTable))),
+      sql`, `
+    )} restart identity`
+  );
+};
+
+const seed = (administrator?: Staff) =>
   transaction(async () => {
-    const everyTable = Object.values(tables).filter((table) => is(table, PgTable));
-    await db().execute(
-      sql`truncate table ${sql.join(
-        everyTable.map((table) => sql.identifier(getTableName(table as PgTable))),
-        sql`, `
-      )} restart identity`
-    );
+    if (administrator && (await db().query.users.findFirst())) {
+      throw new Error('This database already has staff accounts. The setup is only for a new, empty database.');
+    }
+    if (!administrator) await deleteEverything();
 
     await db()
       .insert(hotelSettings)
@@ -132,7 +145,7 @@ const seed = () =>
 
     const staff = await db()
       .insert(users)
-      .values(await Promise.all(DEMO_STAFF.map(async (person) => ({ ...person, password: await hashPassword(person.password) }))))
+      .values(await Promise.all((administrator ? [administrator] : DEMO_STAFF).map(async (person) => ({ ...person, password: await hashPassword(person.password) }))))
       .returning();
     const [, , receptionist, housekeeper, , technician] = staff;
 
@@ -255,7 +268,7 @@ const seed = () =>
     ]).returning();
     const type = Object.fromEntries(savedTypes.map(({ code, _id }) => [code, _id]));
 
-    const savedRooms = await db().insert(rooms).values([
+    const allRooms: (typeof rooms.$inferInsert)[] = [
       // Floor 1 (101-108)
       { roomNumber: '101', floor: 1, roomTypeId: type.SGL, status: 'AVAILABLE', cleanStatus: 'CLEAN' },
       { roomNumber: '102', floor: 1, roomTypeId: type.SGL, status: 'AVAILABLE', cleanStatus: 'CLEAN' },
@@ -295,36 +308,12 @@ const seed = () =>
       { roomNumber: '406', floor: 4, roomTypeId: type.DLX, status: 'AVAILABLE', cleanStatus: 'CLEAN' },
       { roomNumber: '407', floor: 4, roomTypeId: type.PRSTE, status: 'OCCUPIED', cleanStatus: 'CLEAN' },
       { roomNumber: '408', floor: 4, roomTypeId: type.PRSTE, status: 'AVAILABLE', cleanStatus: 'CLEAN' }
-    ]).returning();
+    ];
+    const savedRooms = await db()
+      .insert(rooms)
+      .values(administrator ? allRooms.map(({ notes, ...item }) => ({ ...item, status: 'AVAILABLE' as const, cleanStatus: 'CLEAN' as const })) : allRooms)
+      .returning();
     const room = Object.fromEntries(savedRooms.map((item) => [item.roomNumber, item]));
-
-    const guest = await db().insert(guests).values([
-      { firstName: 'Abebe', lastName: 'Kebede', email: 'abebe.kebede@ethiopian.com', phone: '+251 91 144 2200', nationality: 'Ethiopian', idNumber: 'ET-883921', vipLevel: 'GOLD', totalStays: 4, totalSpend: 34000 },
-      { firstName: 'Sarah', lastName: 'Jenkins', email: 'sarah.jenkins@unicef.org', phone: '+1 202 555 0184', nationality: 'American', idNumber: 'US-9284102', vipLevel: 'PLATINUM', totalStays: 6, totalSpend: 78000 },
-      { firstName: 'Jean-Luc', lastName: 'Dupont', email: 'jl.dupont@totalenergies.fr', phone: '+33 6 12 34 56 78', nationality: 'French', idNumber: 'FR-448201', vipLevel: 'SILVER', totalStays: 2, totalSpend: 15000 },
-      { firstName: 'Hiwot', lastName: 'Mengistu', email: 'hiwot.m@telecom.et', phone: '+251 92 333 4455', nationality: 'Ethiopian', idNumber: 'ET-554109', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 9600 },
-      { firstName: 'Michael', lastName: 'Chang', email: 'mchang@huawei.cn', phone: '+86 138 0013 8000', nationality: 'Chinese', idNumber: 'CN-8839201', vipLevel: 'GOLD', totalStays: 5, totalSpend: 52000 },
-      { firstName: 'Daniel', lastName: 'Tesfaye', email: 'daniel.t@cbe.com.et', phone: '+251 91 777 8899', nationality: 'Ethiopian', idNumber: 'ET-330192', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 7500 },
-      { firstName: 'Elena', lastName: 'Rostova', email: 'elena.rostova@undp.org', phone: '+44 7700 900077', nationality: 'British', idNumber: 'UK-772910', vipLevel: 'SILVER', totalStays: 3, totalSpend: 28000 },
-      { firstName: 'Samuel', lastName: 'Okoye', email: 's.okoye@afdb.org', phone: '+234 803 123 4567', nationality: 'Nigerian', idNumber: 'NG-192837', vipLevel: 'GOLD', totalStays: 4, totalSpend: 46000 },
-      { firstName: 'Fatoumata', lastName: 'Diallo', email: 'f.diallo@au.int', phone: '+221 77 123 4567', nationality: 'Senegalese', idNumber: 'SN-789012', vipLevel: 'PLATINUM', totalStays: 8, totalSpend: 115000 },
-      { firstName: 'Jonathan', lastName: 'Davies', email: 'jdavies@standardbank.co.za', phone: '+27 82 123 4567', nationality: 'South African', idNumber: 'ZA-556102', vipLevel: 'SILVER', totalStays: 2, totalSpend: 18000 },
-      { firstName: 'Amina', lastName: 'Yusuf', email: 'amina.yusuf@safaricom.et', phone: '+251 97 123 4567', nationality: 'Ethiopian', idNumber: 'ET-990124', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 5600 },
-      { firstName: 'Lars', lastName: 'Lindqvist', email: 'lars.l@ericsson.se', phone: '+46 70 123 4567', nationality: 'Swedish', idNumber: 'SE-882194', vipLevel: 'GOLD', totalStays: 3, totalSpend: 36000 },
-      { firstName: 'Tewodros', lastName: 'Kassaye', email: 'ted.kassaye@midroc.et', phone: '+251 91 888 9900', nationality: 'Ethiopian', idNumber: 'ET-102938', vipLevel: 'PLATINUM', totalStays: 7, totalSpend: 92000 },
-      { firstName: 'Claudia', lastName: 'Schmidt', email: 'c.schmidt@lufthansa.de', phone: '+49 171 1234567', nationality: 'German', idNumber: 'DE-991823', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 4800 },
-      { firstName: 'Kofi', lastName: 'Mensah', email: 'kmensah@ecowas.int', phone: '+233 24 123 4567', nationality: 'Ghanaian', idNumber: 'GH-665123', vipLevel: 'SILVER', totalStays: 2, totalSpend: 24000 },
-      { firstName: 'Rahel', lastName: 'Girma', email: 'rahel.g@awashbank.com', phone: '+251 91 555 6677', nationality: 'Ethiopian', idNumber: 'ET-443322', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 7500 },
-      { firstName: 'Alexander', lastName: 'Weber', email: 'a.weber@giz.de', phone: '+49 160 9876543', nationality: 'German', idNumber: 'DE-332194', vipLevel: 'GOLD', totalStays: 4, totalSpend: 49000 },
-      { firstName: 'Bethlehem', lastName: 'Alemu', email: 'betti.alemu@solerebels.com', phone: '+251 91 222 3344', nationality: 'Ethiopian', idNumber: 'ET-887766', vipLevel: 'PLATINUM', totalStays: 6, totalSpend: 84000 },
-      { firstName: 'Carlos', lastName: 'Mendoza', email: 'carlos.m@wfp.org', phone: '+34 600 123 456', nationality: 'Spanish', idNumber: 'ES-119928', vipLevel: 'SILVER', totalStays: 3, totalSpend: 22500 },
-      { firstName: 'Grace', lastName: 'Wanjiku', email: 'g.wanjiku@kcbgroup.com', phone: '+254 712 345678', nationality: 'Kenyan', idNumber: 'KE-778899', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 5600 },
-      { firstName: 'Yohannes', lastName: 'Desta', email: 'yohannes@dashenbanksc.com', phone: '+251 91 999 0011', nationality: 'Ethiopian', idNumber: 'ET-551122', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 4800 },
-      { firstName: 'Dr. Tariq', lastName: 'Mansoor', email: 'tariq.mansoor@who.int', phone: '+971 50 123 4567', nationality: 'Emirati', idNumber: 'AE-445566', vipLevel: 'PLATINUM', totalStays: 5, totalSpend: 68000 },
-      { firstName: 'Meseret', lastName: 'Wolde', email: 'meseret.w@eia.gov.et', phone: '+251 91 333 2211', nationality: 'Ethiopian', idNumber: 'ET-773311', vipLevel: 'SILVER', totalStays: 2, totalSpend: 15000 },
-      { firstName: 'Lucas', lastName: 'Silva', email: 'lucas.silva@valeglobal.com', phone: '+55 21 98765 4321', nationality: 'Brazilian', idNumber: 'BR-990011', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 7500 },
-      { firstName: 'Birtukan', lastName: 'Shiferaw', email: 'birtukan.s@mfa.gov.et', phone: '+251 91 444 5566', nationality: 'Ethiopian', idNumber: 'ET-228844', vipLevel: 'GOLD', totalStays: 4, totalSpend: 48000 }
-    ]).returning();
 
     // ---- Restaurant
     const savedCategories = await db().insert(restaurantCategories).values([
@@ -376,6 +365,37 @@ const seed = () =>
       { tableNumber: 'T-07', capacity: 8 },
       { tableNumber: 'T-08', capacity: 10 }
     ]);
+
+    // A real hotel starts here: its guests and bookings come by themselves
+    if (administrator) return;
+
+    const guest = await db().insert(guests).values([
+      { firstName: 'Abebe', lastName: 'Kebede', email: 'abebe.kebede@ethiopian.com', phone: '+251 91 144 2200', nationality: 'Ethiopian', idNumber: 'ET-883921', vipLevel: 'GOLD', totalStays: 4, totalSpend: 34000 },
+      { firstName: 'Sarah', lastName: 'Jenkins', email: 'sarah.jenkins@unicef.org', phone: '+1 202 555 0184', nationality: 'American', idNumber: 'US-9284102', vipLevel: 'PLATINUM', totalStays: 6, totalSpend: 78000 },
+      { firstName: 'Jean-Luc', lastName: 'Dupont', email: 'jl.dupont@totalenergies.fr', phone: '+33 6 12 34 56 78', nationality: 'French', idNumber: 'FR-448201', vipLevel: 'SILVER', totalStays: 2, totalSpend: 15000 },
+      { firstName: 'Hiwot', lastName: 'Mengistu', email: 'hiwot.m@telecom.et', phone: '+251 92 333 4455', nationality: 'Ethiopian', idNumber: 'ET-554109', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 9600 },
+      { firstName: 'Michael', lastName: 'Chang', email: 'mchang@huawei.cn', phone: '+86 138 0013 8000', nationality: 'Chinese', idNumber: 'CN-8839201', vipLevel: 'GOLD', totalStays: 5, totalSpend: 52000 },
+      { firstName: 'Daniel', lastName: 'Tesfaye', email: 'daniel.t@cbe.com.et', phone: '+251 91 777 8899', nationality: 'Ethiopian', idNumber: 'ET-330192', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 7500 },
+      { firstName: 'Elena', lastName: 'Rostova', email: 'elena.rostova@undp.org', phone: '+44 7700 900077', nationality: 'British', idNumber: 'UK-772910', vipLevel: 'SILVER', totalStays: 3, totalSpend: 28000 },
+      { firstName: 'Samuel', lastName: 'Okoye', email: 's.okoye@afdb.org', phone: '+234 803 123 4567', nationality: 'Nigerian', idNumber: 'NG-192837', vipLevel: 'GOLD', totalStays: 4, totalSpend: 46000 },
+      { firstName: 'Fatoumata', lastName: 'Diallo', email: 'f.diallo@au.int', phone: '+221 77 123 4567', nationality: 'Senegalese', idNumber: 'SN-789012', vipLevel: 'PLATINUM', totalStays: 8, totalSpend: 115000 },
+      { firstName: 'Jonathan', lastName: 'Davies', email: 'jdavies@standardbank.co.za', phone: '+27 82 123 4567', nationality: 'South African', idNumber: 'ZA-556102', vipLevel: 'SILVER', totalStays: 2, totalSpend: 18000 },
+      { firstName: 'Amina', lastName: 'Yusuf', email: 'amina.yusuf@safaricom.et', phone: '+251 97 123 4567', nationality: 'Ethiopian', idNumber: 'ET-990124', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 5600 },
+      { firstName: 'Lars', lastName: 'Lindqvist', email: 'lars.l@ericsson.se', phone: '+46 70 123 4567', nationality: 'Swedish', idNumber: 'SE-882194', vipLevel: 'GOLD', totalStays: 3, totalSpend: 36000 },
+      { firstName: 'Tewodros', lastName: 'Kassaye', email: 'ted.kassaye@midroc.et', phone: '+251 91 888 9900', nationality: 'Ethiopian', idNumber: 'ET-102938', vipLevel: 'PLATINUM', totalStays: 7, totalSpend: 92000 },
+      { firstName: 'Claudia', lastName: 'Schmidt', email: 'c.schmidt@lufthansa.de', phone: '+49 171 1234567', nationality: 'German', idNumber: 'DE-991823', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 4800 },
+      { firstName: 'Kofi', lastName: 'Mensah', email: 'kmensah@ecowas.int', phone: '+233 24 123 4567', nationality: 'Ghanaian', idNumber: 'GH-665123', vipLevel: 'SILVER', totalStays: 2, totalSpend: 24000 },
+      { firstName: 'Rahel', lastName: 'Girma', email: 'rahel.g@awashbank.com', phone: '+251 91 555 6677', nationality: 'Ethiopian', idNumber: 'ET-443322', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 7500 },
+      { firstName: 'Alexander', lastName: 'Weber', email: 'a.weber@giz.de', phone: '+49 160 9876543', nationality: 'German', idNumber: 'DE-332194', vipLevel: 'GOLD', totalStays: 4, totalSpend: 49000 },
+      { firstName: 'Bethlehem', lastName: 'Alemu', email: 'betti.alemu@solerebels.com', phone: '+251 91 222 3344', nationality: 'Ethiopian', idNumber: 'ET-887766', vipLevel: 'PLATINUM', totalStays: 6, totalSpend: 84000 },
+      { firstName: 'Carlos', lastName: 'Mendoza', email: 'carlos.m@wfp.org', phone: '+34 600 123 456', nationality: 'Spanish', idNumber: 'ES-119928', vipLevel: 'SILVER', totalStays: 3, totalSpend: 22500 },
+      { firstName: 'Grace', lastName: 'Wanjiku', email: 'g.wanjiku@kcbgroup.com', phone: '+254 712 345678', nationality: 'Kenyan', idNumber: 'KE-778899', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 5600 },
+      { firstName: 'Yohannes', lastName: 'Desta', email: 'yohannes@dashenbanksc.com', phone: '+251 91 999 0011', nationality: 'Ethiopian', idNumber: 'ET-551122', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 4800 },
+      { firstName: 'Dr. Tariq', lastName: 'Mansoor', email: 'tariq.mansoor@who.int', phone: '+971 50 123 4567', nationality: 'Emirati', idNumber: 'AE-445566', vipLevel: 'PLATINUM', totalStays: 5, totalSpend: 68000 },
+      { firstName: 'Meseret', lastName: 'Wolde', email: 'meseret.w@eia.gov.et', phone: '+251 91 333 2211', nationality: 'Ethiopian', idNumber: 'ET-773311', vipLevel: 'SILVER', totalStays: 2, totalSpend: 15000 },
+      { firstName: 'Lucas', lastName: 'Silva', email: 'lucas.silva@valeglobal.com', phone: '+55 21 98765 4321', nationality: 'Brazilian', idNumber: 'BR-990011', vipLevel: 'STANDARD', totalStays: 1, totalSpend: 7500 },
+      { firstName: 'Birtukan', lastName: 'Shiferaw', email: 'birtukan.s@mfa.gov.et', phone: '+251 91 444 5566', nationality: 'Ethiopian', idNumber: 'ET-228844', vipLevel: 'GOLD', totalStays: 4, totalSpend: 48000 }
+    ]).returning();
 
     // ---- Bookings with their bills, payments and stays
     const today = hotelDay();
@@ -687,7 +707,25 @@ const seed = () =>
     ]);
   });
 
+const setup = async (): Promise<void> => {
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (!email || !password || password.length < 12) {
+    console.error('[Setup] Put ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters) in backend/.env first.');
+    process.exitCode = 1;
+    return;
+  }
+  await seed({ name: 'Administrator', email: email.trim().toLowerCase(), password, role: 'SUPER_ADMIN' });
+  console.log(`[Setup] Done. Sign in as ${email} with the password from ADMIN_PASSWORD, then add the other staff.`);
+};
+
 const main = async (): Promise<void> => {
+  if (process.argv.includes('--setup')) {
+    await setup().catch((error) => {
+      console.error('[Setup]', (error?.cause ?? error).message);
+      process.exitCode = 1;
+    });
+    return pool.end();
+  }
   const { hostname } = new URL(process.env.DATABASE_URL!);
   if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname) && !process.argv.includes('--delete-everything')) {
     console.error(

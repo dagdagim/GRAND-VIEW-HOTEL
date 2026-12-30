@@ -11,6 +11,7 @@
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:copy-from-mongo": "tsx src/scripts/copy-from-mongo.ts",
     "seed": "tsx src/scripts/seed.ts",
+    "db:setup": "tsx src/scripts/seed.ts --setup",
     "test:availability": "tsx src/scripts/check-availability.ts",
     "test:chapa": "tsx src/scripts/check-chapa.ts"
   },
