@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Photo } from '../../lib/motion';
+import { FULL } from '../../lib/photos';
 
 export const OffersPage: React.FC = () => {
   const offers = [
@@ -53,9 +54,9 @@ export const OffersPage: React.FC = () => {
       </p>
 
       <ul className="mt-12 border-t border-line sm:mt-16">
-        {offers.map((offer) => (
+        {offers.map((offer, i) => (
           <li key={offer.code} className="grid gap-6 border-b border-line py-10 sm:py-12 lg:grid-cols-[minmax(0,20rem)_1fr_1fr] lg:gap-12">
-            <Photo src={offer.image} loading="lazy" className="aspect-[4/3] w-full" />
+            <Photo src={offer.image} first={!i} sizes={`(max-width: 1023px) ${FULL}, 20rem`} className="aspect-[4/3] w-full" />
             <div>
               <h2 className="text-[1.75rem] leading-tight">{offer.title}</h2>
               <p className="mt-2 text-pine">{offer.discount}</p>

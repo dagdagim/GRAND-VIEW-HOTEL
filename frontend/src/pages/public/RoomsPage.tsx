@@ -4,6 +4,7 @@ import { RoomModel } from '../../components/public/RoomModel';
 import { ErrorState, LoadingCards } from '../../components/common/PageStates';
 import { useCurrency } from '../../context/CurrencyContext';
 import { Photo } from '../../lib/motion';
+import { HALF } from '../../lib/photos';
 import { ROOM_PHOTO, usePublicRooms, whereRoomsAre, type PublicRoom } from '../../lib/rooms';
 
 export const RoomsPage: React.FC = () => {
@@ -22,7 +23,7 @@ export const RoomsPage: React.FC = () => {
     wanted.current = null;
   }, [rooms]);
 
-  const picture = (room: PublicRoom) => {
+  const picture = (room: PublicRoom, first: boolean) => {
     const inside = insideId === room._id;
     const choice = 'min-h-[44px] px-4 text-[15px] transition-colors duration-200';
     return (
@@ -30,7 +31,7 @@ export const RoomsPage: React.FC = () => {
         {inside ? (
           <RoomModel room={room} sky={dark ? 'night' : 'midday'} />
         ) : (
-          <Photo src={room.images?.[0] || ROOM_PHOTO} alt={room.name} loading="lazy" className="h-full w-full" />
+          <Photo src={room.images?.[0] || ROOM_PHOTO} alt={room.name} first={first} sizes={HALF} className="h-full w-full" />
         )}
         <div className="absolute bottom-3 left-3 flex rounded-[3px] bg-white p-1">
           <button type="button" aria-pressed={!inside} onClick={() => setInsideId('')} className={`${choice} rounded-[2px] ${inside ? 'hover:bg-mist' : 'bg-pine text-white'}`}>
@@ -63,10 +64,10 @@ export const RoomsPage: React.FC = () => {
           <ErrorState message={error} onRetry={reload} />
         ) : (
           <ul className="space-y-20 sm:space-y-28">
-            {rooms.map((room) => (
+            {rooms.map((room, i) => (
               <li key={room._id} id={`room-${room._id}`} className="grid scroll-mt-24 gap-7 lg:grid-cols-[1.55fr_1fr] lg:gap-14">
                 <div>
-                  {picture(room)}
+                  {picture(room, i === 0)}
                   {insideId === room._id && (
                     <p className="mt-2 text-[15px] text-moss">
                       Drag to turn. The floor is drawn to {room.sizeSquareMeters} m²; where the furniture stands is an example.

@@ -10,10 +10,10 @@ import { addDays, formatDay, hotelToday, nightsBetween } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { percent, useHotelInfo } from '../../lib/hotel';
 import { birr } from '../../lib/money';
+import { Picture } from '../../lib/photos';
+import { ROOM_PHOTO } from '../../lib/rooms';
 
 const STEPS = ['Room', 'Your details', 'Payment'];
-const FALLBACK_IMAGE =
-  'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80';
 
 const primaryButton =
   'btn';
@@ -147,7 +147,7 @@ export const BookingPage: React.FC = () => {
   const summary = room && price && (
     <aside className="h-fit space-y-4 rounded-[3px] border border-line bg-white p-5 lg:sticky lg:top-28">
       <div className="flex gap-3">
-        <img src={room.images?.[0] || FALLBACK_IMAGE} alt="" className="h-20 w-20 shrink-0 rounded-[3px] bg-mist object-cover" />
+        <Picture src={room.images?.[0] || ROOM_PHOTO} sizes="5rem" alt="" className="h-20 w-20 shrink-0 rounded-[3px] bg-mist object-cover" />
         <div className="min-w-0">
           <h2 className="font-display text-lg leading-snug text-ink">{room.name}</h2>
           <p className="mt-1 text-sm text-moss">{room.bedType}</p>
@@ -272,15 +272,16 @@ export const BookingPage: React.FC = () => {
               <EmptyState icon={Bed} title="No room fits this many guests" text="Try fewer guests, or book two rooms." />
             ) : (
               <ul className="deal space-y-5">
-                {rooms.map((item) => {
+                {rooms.map((item, i) => {
                   const left = item.availableRoomsCount;
                   const problem = left <= 0 ? 'Sold out for these dates' : fits(item) ? '' : 'Too small for your group';
                   return (
                     <li key={item.roomTypeId} className="overflow-hidden rounded-[3px] border border-line bg-white md:grid md:grid-cols-12">
-                      <img
-                        src={item.images?.[0] || FALLBACK_IMAGE}
+                      <Picture
+                        src={item.images?.[0] || ROOM_PHOTO}
                         alt={item.name}
-                        loading="lazy"
+                        first={i < 2}
+                        sizes="(max-width: 640px) and (min-resolution: 2.5dppx) 66vw, (max-width: 767px) 100vw, 20rem"
                         className={`h-48 w-full bg-mist object-cover md:col-span-4 md:h-full ${problem ? 'opacity-50 grayscale' : ''}`}
                       />
                       <div className="flex flex-col justify-between p-5 md:col-span-8">

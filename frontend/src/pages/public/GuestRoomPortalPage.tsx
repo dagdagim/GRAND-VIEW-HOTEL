@@ -9,7 +9,7 @@ import { ErrorState, LoadingRows } from '../../components/common/PageStates';
 import { GoodNight } from '../../components/guest/GoodNight';
 import { GuestBill } from '../../components/guest/GuestBill';
 import { GuestLogin } from '../../components/guest/GuestLogin';
-import { GuestMenu } from '../../components/guest/GuestMenu';
+import { GuestMenu, fetchMenu } from '../../components/guest/GuestMenu';
 import { GuestServices } from '../../components/guest/GuestServices';
 import { GuestActivity, GuestStatus, isOpenOrder, readyText } from '../../components/guest/GuestStatus';
 import { guestButton, guestButtonLight } from '../../components/guest/styles';
@@ -98,6 +98,7 @@ export const GuestRoomPortalPage: React.FC = () => {
     if (!token) return;
     loadStay();
     loadActivity();
+    fetchMenu().catch(() => {}); // the menu shows the error itself
     const timer = window.setInterval(() => !document.hidden && loadActivity(), REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [token, loadStay, loadActivity]);

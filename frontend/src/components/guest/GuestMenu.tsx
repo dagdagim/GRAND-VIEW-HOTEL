@@ -5,6 +5,7 @@ import { errorMessage } from '../../lib/errors';
 import { percent, useHotelInfo } from '../../lib/hotel';
 import { birr } from '../../lib/money';
 import { Count } from '../../lib/motion';
+import { Picture, fetchAhead } from '../../lib/photos';
 import { toast } from '../common/Feedback';
 import { Field, FilterTabs, inputClass } from '../common/Form';
 import { Modal } from '../common/Modal';
@@ -13,6 +14,7 @@ import { DEFAULT_DISH_IMAGE, dishImage } from './dishImages';
 import { guestButton } from './styles';
 
 const MAX_QUANTITY = 20;
+const DISH_SIZES = '(max-width: 640px) and (min-resolution: 2.5dppx) 66vw, (max-width: 640px) 100vw, 24rem';
 
 const Quantity: React.FC<{ name: string; value: number; onChange: (change: number) => void }> = ({ name, value, onChange }) => (
   <div className="flex shrink-0 items-center rounded-xl border border-stone-300 bg-white">
@@ -27,6 +29,27 @@ const Quantity: React.FC<{ name: string; value: number; onChange: (change: numbe
     </button>
   </div>
 );
+
+// The page asks for the menu as soon as the guest is signed in, before the menu itself is on the screen
+let menu: Promise<{ data: { categories?: Record<string, any[]> } }> | null = null;
+export const fetchMenu = () => {
+  menu ||= guestClient.get('/guest-portal/menu').finally(() => window.setTimeout(() => (menu = null), 5000));
+  return menu;
+};
+
+/** The photo of a dish, or a general one when that cannot be loaded. */
+const DishPhoto: React.FC<{ src: string; first: boolean; className: string }> = ({ src, ...image }) => {
+  const [broken, setBroken] = useState(false);
+  return (
+    <Picture
+      key={String(broken)}
+      src={broken ? DEFAULT_DISH_IMAGE : src}
+      sizes={DISH_SIZES}
+      onError={() => setBroken(true)}
+      {...image}
+    />
+  );
+};
 
 /** Room service menu, basket and order. The order goes on the room bill. */
 export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) => {
@@ -43,9 +66,12 @@ export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) =>
   const load = async () => {
     setError('');
     try {
-      const { data } = await guestClient.get('/guest-portal/menu');
+      const { data } = await fetchMenu();
       setCategories(data.categories || {});
+      // The rest of the menu is ready before the guest scrolls to it
+      fetchAhead([...new Set((Object.values(data.categories || {}) as any[][]).flat().map(dishImage))], DISH_SIZES);
     } catch (err) {
+      menu = null;
       setError(errorMessage(err, 'We could not load the menu.'));
     }
   };
@@ -113,15 +139,11 @@ export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) =>
         <EmptyState icon={Utensils} title={words ? 'No dish matches your search' : 'Nothing on the menu right now'} />
       ) : (
         <ul key={category} className="deal mt-4 grid gap-4 sm:grid-cols-2">
-          {shown.map((dish) => (
+          {shown.map((dish, i) => (
             <li key={dish._id} className="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-              <img
+              <DishPhoto
                 src={dishImage(dish)}
-                alt=""
-                loading="lazy"
-                onError={(event) => {
-                  if (event.currentTarget.src !== DEFAULT_DISH_IMAGE) event.currentTarget.src = DEFAULT_DISH_IMAGE;
-                }}
+                first={i < 3}
                 className="h-40 w-full bg-stone-100 object-cover"
               />
               <div className="flex flex-1 flex-col p-4">

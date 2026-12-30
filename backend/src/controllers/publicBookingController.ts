@@ -36,6 +36,8 @@ export const getRoomTypes = async (req: Request, res: Response): Promise<void> =
       roomsOnFloor.set(room.floor, spot);
       return { roomTypeId: room.roomTypeId, floor: room.floor, spot };
     });
+    // The same for every visitor, so Vercel may answer at once from its cache. A new price shows within a minute.
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=0, s-maxage=30, stale-while-revalidate=300' });
     res.json({
       roomTypes: types.map((type) => ({
         ...type,

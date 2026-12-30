@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Photo } from '../../lib/motion';
+import { HALF } from '../../lib/photos';
 
 const photo = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1400&q=75`;
 
@@ -58,7 +59,7 @@ export const AmenitiesPage: React.FC = () => (
       {PLACES.map((place, i) => (
         // Wide, then narrow and hanging lower: 7 + 5, 5 + 7, 7 + 5
         <li key={place.id} id={place.id} className={`scroll-mt-28 ${[0, 3, 4].includes(i) ? 'lg:col-span-7' : 'lg:col-span-5'} ${i % 2 ? 'lg:pt-24' : ''}`}>
-          <Photo src={place.image} loading={i ? 'lazy' : 'eager'} className={`w-full ${[0, 3, 4].includes(i) ? 'aspect-[3/2]' : 'aspect-[4/3] lg:aspect-[4/5]'}`} />
+          <Photo src={place.image} first={!i} sizes={HALF} className={`w-full ${[0, 3, 4].includes(i) ? 'aspect-[3/2]' : 'aspect-[4/3] lg:aspect-[4/5]'}`} />
           <h2 className="mt-5 text-[1.75rem] leading-tight">{place.title}</h2>
           {place.hours.map((line) => (
             <p key={line} className="mt-1 text-pine">

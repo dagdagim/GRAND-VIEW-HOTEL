@@ -68,10 +68,10 @@ export default {
         }
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-        serif: ['Playfair Display', 'Georgia', 'serif'],
+        sans: ['Inter Variable', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        serif: ['Playfair Display Variable', 'Georgia', 'serif'],
         display: ['Marcellus', 'Noto Serif Ethiopic', 'Georgia', 'serif'],
-        body: ['Hanken Grotesk', 'system-ui', 'sans-serif'],
+        body: ['Hanken Grotesk Variable', 'system-ui', 'sans-serif'],
       },
       spacing: { 18: '4.5rem' },
       boxShadow: {

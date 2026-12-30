@@ -1,9 +1,7 @@
 import axios from 'axios';
+import { apiAddress } from './address';
 
-const rawApiUrl = import.meta.env.VITE_API_URL;
-const API_BASE_URL = (rawApiUrl && !rawApiUrl.includes('your-hotel-backend'))
-  ? rawApiUrl
-  : (import.meta.env.PROD ? 'https://grand-view-hotel-backend.vercel.app/api' : '/api');
+const API_BASE_URL = apiAddress(import.meta.env.VITE_API_URL, import.meta.env.PROD);
 
 const api = axios.create({
   baseURL: API_BASE_URL,

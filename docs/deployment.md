@@ -178,3 +178,14 @@ find "$BACKUP_DIR" -type f -name "hotel_pms_*.dump" -mtime +30 -delete
 ```
 
 To put a backup back into an empty database: `pg_restore --no-owner --dbname="$DATABASE_URL" hotel_pms_<timestamp>.dump`
+
+---
+
+## Photos and scripts: keep them on the visitor's device
+Files in `/assets`, `/photos` and `/models` have a version in their name, so browsers may keep them for a year. On Render, add these headers to the static site (Settings, Headers):
+
+| Path | Header | Value |
+|---|---|---|
+| `/assets/*` | `Cache-Control` | `public, max-age=31536000, immutable` |
+| `/photos/*` | `Cache-Control` | `public, max-age=31536000, immutable` |
+| `/models/*` | `Cache-Control` | `public, max-age=31536000, immutable` |

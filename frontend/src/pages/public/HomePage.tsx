@@ -7,6 +7,7 @@ import { ErrorState } from '../../components/common/PageStates';
 import { useCurrency } from '../../context/CurrencyContext';
 import { addDays, hotelToday } from '../../lib/dates';
 import { Glide } from '../../lib/motion';
+import { HALF, Picture, fetchAhead } from '../../lib/photos';
 import { ROOM_PHOTO, usePublicRooms, whereRoomsAre } from '../../lib/rooms';
 import { setSky, useSky } from '../../lib/sky';
 import { SKIES, SKY_NAMES, addisTime, clock, ethiopianClock } from '../../three/skies';
@@ -41,6 +42,13 @@ export const HomePage: React.FC = () => {
   // ---- The model and the room list ----
   const [roomId, setRoomId] = useState('');
   const room = rooms.find((item) => item._id === roomId) || rooms[0];
+  // Have the photos ready before the visitor asks for them: the small ones of this page, and the first two of the rooms page
+  useEffect(() => {
+    const photos = rooms.map((item) => item.images?.[0] || ROOM_PHOTO);
+    if (!photos.length) return;
+    fetchAhead(photos, '8rem');
+    fetchAhead(photos.slice(0, 2), HALF);
+  }, [rooms]);
   const places = useMemo(() => room?.places || [], [room]);
   const [picture, setPicture] = useState(false);
   const modelProgress = useRef<(value: number) => void>(() => {});
@@ -200,7 +208,7 @@ export const HomePage: React.FC = () => {
                   </div>
                   <div aria-live="polite" className="mt-5 flex gap-4">
                     <div className="h-24 w-24 shrink-0 bg-mist sm:h-28 sm:w-32">
-                      <img key={room._id} src={room.images?.[0] || ROOM_PHOTO} alt="" className="h-full w-full animate-unroll object-cover" />
+                      <Picture key={room._id} src={room.images?.[0] || ROOM_PHOTO} sizes="8rem" alt="" className="h-full w-full animate-unroll object-cover" />
                     </div>
                     <div key={room._id} className="min-w-0 animate-from-right">
                       <p className="font-display text-xl leading-snug">{room.sizeSquareMeters} m², {room.bedType.toLowerCase()}</p>
@@ -264,7 +272,7 @@ export const HomePage: React.FC = () => {
                     <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
                       <div className={`overflow-hidden ${open ? '' : 'invisible'}`}>
                         <p className="max-w-md pb-5 leading-relaxed text-moss lg:pl-[4.95rem]">{item.text}</p>
-                        <img src={item.image} alt="" loading="lazy" className="mb-6 aspect-[4/3] w-full bg-mist object-cover lg:hidden" />
+                        <Picture src={item.image} sizes={HALF} alt="" className="mb-6 aspect-[4/3] w-full bg-mist object-cover lg:hidden" />
                       </div>
                     </div>
                   </li>
@@ -277,11 +285,11 @@ export const HomePage: React.FC = () => {
           </div>
           <div className="relative hidden min-h-[640px] overflow-hidden bg-mist lg:block" aria-hidden>
             {DAY.map((item, i) => (
-              <img
+              <Picture
                 key={item.title}
                 src={item.image}
                 alt=""
-                loading="lazy"
+                sizes="50vw"
                 className="absolute inset-0 h-full w-full object-cover transition-[clip-path] duration-700 ease-[cubic-bezier(.7,0,.2,1)]"
                 style={{ clipPath: i <= moment ? 'inset(0)' : 'inset(100% 0 0 0)' }}
               />

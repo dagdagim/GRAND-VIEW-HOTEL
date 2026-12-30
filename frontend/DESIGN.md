@@ -30,6 +30,7 @@ The model is the one loud thing. Everything around it stays quiet.
 ## Shape
 
 - Photos have square corners and go to the edge of their column. Controls have 3px corners. No shadows except on panels that float over the model.
+- Every photo goes through `Picture` or `Photo` (`src/lib/photos.tsx`), which pick the smallest file for the screen and show a blurred preview at once. To add or replace photos, put the originals in a folder and run `npm run photos -- <folder>`. Only the first photo of a page gets `first`.
 - Text is left aligned. Sections are separated by space, not by boxes. Lists use hairlines.
 - The woven border (`.tilet`) marks the top of the footer and nothing else on the page.
 

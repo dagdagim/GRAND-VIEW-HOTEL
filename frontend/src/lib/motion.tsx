@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Picture, previewOf } from './photos';
 
 /** The visitor asked their device for less movement. */
 export const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -23,23 +24,20 @@ export const useSeen = <T extends Element>(share = 0.2) => {
   return [ref, seen] as const;
 };
 
-/** A photo that opens like a shutter when it has loaded and comes into view, then drifts a little while scrolling. */
-export const Photo: React.FC<Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'className'> & { className: string }> = ({ className, alt = '', ...image }) => {
+/**
+ * A photo that opens like a shutter when it comes into view, then drifts a little while scrolling.
+ * Behind the shutter is a blurred preview until the photo itself has arrived. The first photo of a page has no shutter.
+ */
+export const Photo: React.FC<Omit<React.ComponentProps<typeof Picture>, 'className' | 'ref'> & { className: string }> = ({ className, src, first, ...image }) => {
   const [box, seen] = useSeen<HTMLDivElement>(0.12);
   const img = useRef<HTMLImageElement>(null);
-  const [loaded, setLoaded] = useState(lessMotion);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (img.current?.complete) setLoaded(true);
   }, []);
-  // On a slow connection, show the photo while it is still arriving
-  useEffect(() => {
-    if (!seen || loaded) return;
-    const timer = window.setTimeout(() => setLoaded(true), 2000);
-    return () => window.clearTimeout(timer);
-  }, [seen, loaded]);
   return (
-    <div ref={box} data-open={(seen && loaded) || undefined} className={`photo bg-mist ${className}`}>
-      <img ref={img} alt={alt} {...image} onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} />
+    <div ref={box} data-open={first || seen || undefined} data-loaded={loaded || undefined} style={previewOf(src)} className={`photo bg-mist ${className}`}>
+      <Picture ref={img} src={src} first={first} {...image} onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} />
     </div>
   );
 };
