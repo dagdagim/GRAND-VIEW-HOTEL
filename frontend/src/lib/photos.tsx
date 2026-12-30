@@ -55,7 +55,8 @@ export const Picture = React.forwardRef<HTMLImageElement, PictureProps>(({ src, 
   const order = { fetchpriority: first ? 'high' : undefined } as object;
   return (
     <picture className="contents">
-      {avif && <source type="image/avif" srcSet={avif} sizes={sizes} />}
+      {/* Not drawn, but in a grid or flex row it would take a place of its own */}
+      {avif && <source className="hidden" type="image/avif" srcSet={avif} sizes={sizes} />}
       <img ref={ref} {...order} alt={alt} loading={first ? 'eager' : 'lazy'} decoding="async" sizes={srcSet && sizes} srcSet={srcSet} src={file} {...image} style={{ ...previewOf(src), ...style }} />
     </picture>
   );
