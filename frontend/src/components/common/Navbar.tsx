@@ -79,7 +79,7 @@ export const Navbar: React.FC = () => {
               key={link.name}
               to={link.path}
               aria-current={isCurrent(link.path) ? 'page' : undefined}
-              className="py-2 text-[15px] decoration-lamp decoration-2 underline-offset-8 hover:underline aria-[current=page]:underline"
+              className="nav-line py-2 text-[15px]"
             >
               {link.name}
             </Link>
@@ -98,8 +98,8 @@ export const Navbar: React.FC = () => {
       </div>
 
       {open && (
-        <div className="h-[calc(100dvh-72px)] overflow-y-auto border-t border-line bg-white px-5 pb-10 pt-4 sm:px-10 lg:hidden">
-          <nav aria-label="Main" className="flex flex-col">
+        <div className="h-[calc(100dvh-72px)] animate-unroll overflow-y-auto border-t border-line bg-white px-5 pb-10 pt-4 sm:px-10 lg:hidden">
+          <nav aria-label="Main" className="deal flex flex-col">
             {LINKS.map((link) => (
               <Link key={link.name} to={link.path} onClick={() => setOpen(false)} aria-current={isCurrent(link.path) ? 'page' : undefined} className="border-b border-line py-4 font-display text-2xl aria-[current=page]:text-pine-soft">
                 {link.name}

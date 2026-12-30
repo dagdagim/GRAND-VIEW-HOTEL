@@ -8,6 +8,7 @@ import { NewOrder } from '../../components/pms/restaurant/NewOrder';
 import { ACTIVE, isOpenOrder, OrderCard, placeOf } from '../../components/pms/restaurant/OrderCard';
 import { errorMessage } from '../../lib/errors';
 import { birr, DESK_PAYMENT_METHODS } from '../../lib/money';
+import { Flow } from '../../lib/motion';
 import api from '../../api/client';
 
 const REFRESH_MS = 15_000;
@@ -213,7 +214,7 @@ export const PmsRestaurantPage: React.FC = () => {
               />
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{(view === 'OPEN' ? open : finished).map(card)}</div>
+            <Flow className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{(view === 'OPEN' ? open : finished).map(card)}</Flow>
           )}
         </>
       )}

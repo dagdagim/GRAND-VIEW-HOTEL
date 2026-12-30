@@ -37,6 +37,13 @@ The model is the one loud thing. Everything around it stays quiet.
 
 - One opening: the hotel's lights come on floor by floor while the shuttle arrives.
 - After that things move only when the visitor scrolls, drags, chooses or opens something.
+- Movement comes from light and time, not from text sliding in. The headline comes on word by word like windows. Photos open
+  like shutters. One clock tells the hour in both ways, and "Play the day" runs it. The shuttle drives its road once and the
+  hotel lights up. After booking, the windows of that room type come on.
+- Everything is in `src/lib/motion.tsx` and the "Movement" part of `src/index.css`. No animation library.
+- Loading shows a small hotel whose windows light up, or a sheen over the shape of what is coming.
+- The staff system moves quickly (about 0.3 s) and only to show what changed: a card slides to its new place, a number counts
+  to its new value, the menu mark slides to the page that opened.
 - With "reduce motion" switched on, everything is simply there.
 
 ## Never

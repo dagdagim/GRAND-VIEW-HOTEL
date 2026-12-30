@@ -42,8 +42,10 @@
   @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after {
       animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
       scroll-behavior: auto !important;
     }
   }
@@ -68,10 +70,10 @@
     @apply mb-1.5 text-sm font-medium text-ink;
   }
   .btn {
-    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] bg-pine px-6 py-3 text-base font-medium text-white transition-colors hover:bg-pine-dark disabled:opacity-60;
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] bg-pine px-6 py-3 text-base font-medium text-white transition duration-200 hover:bg-pine-dark active:scale-[0.97] disabled:opacity-60 disabled:active:scale-100;
   }
   .btn-line {
-    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] border border-pine bg-white px-6 py-3 text-base font-medium text-pine transition-colors hover:bg-mist;
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] border border-pine bg-white px-6 py-3 text-base font-medium text-pine transition duration-200 hover:bg-mist active:scale-[0.97];
   }
   .site-input {
     @apply block min-h-[48px] w-full rounded-[3px] border border-line bg-white px-3 py-2 text-base text-ink transition-colors hover:border-moss focus:border-pine;
@@ -83,6 +85,160 @@
   .tilet {
     height: 28px;
     background: #162c26 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28'%3E%3Cpath fill='%23e8b454' d='M28 1l13 13-13 13L15 14z'/%3E%3Cpath fill='%238f2f38' d='M28 6l8 8-8 8-8-8z'/%3E%3Cpath fill='%23f3f1ec' d='M28 11l3 3-3 3-3-3zM0 7l7 7-7 7zM56 7l-7 7 7 7z'/%3E%3C/svg%3E") repeat-x center;
+  }
+}
+
+/* Movement: see DESIGN.md */
+@layer components {
+  .page-in {
+    animation: fade-in 300ms ease-out;
+  }
+  /* Items arrive one after the other; from the eighth on, together */
+  .deal > * {
+    animation: pop-in 280ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .deal > :nth-child(2) { animation-delay: 35ms; }
+  .deal > :nth-child(3) { animation-delay: 70ms; }
+  .deal > :nth-child(4) { animation-delay: 105ms; }
+  .deal > :nth-child(5) { animation-delay: 140ms; }
+  .deal > :nth-child(6) { animation-delay: 175ms; }
+  .deal > :nth-child(7) { animation-delay: 210ms; }
+  .deal > :nth-child(n + 8) { animation-delay: 245ms; }
+
+  /* A cover lifts off the photo like a shutter. The photo itself is never clipped away: browsers do not load lazy pictures
+     that are. "clip" and not "hidden", so the drift follows the page and not this box. */
+  .photo {
+    position: relative;
+    overflow: clip;
+  }
+  .photo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #eef2f0;
+    transform-origin: top;
+    transition: transform 900ms cubic-bezier(0.7, 0, 0.2, 1);
+    pointer-events: none;
+  }
+  .photo[data-open]::after {
+    transform: scaleY(0);
+  }
+  .photo > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    scale: 1.18;
+    transition: scale 1500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .photo[data-open] > img {
+    scale: 1.06;
+  }
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .photo > img {
+        animation: drift auto linear both;
+        animation-timeline: view();
+      }
+    }
+  }
+
+  .glide {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin: 0 !important;
+    pointer-events: none;
+  }
+  .glide[data-ready] {
+    transition: transform 280ms cubic-bezier(0.3, 0.8, 0.2, 1), width 280ms cubic-bezier(0.3, 0.8, 0.2, 1), height 200ms;
+  }
+
+  /* Menu line that grows under the current page and the one pointed at */
+  .nav-line {
+    position: relative;
+  }
+  .nav-line::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 2px;
+    height: 2px;
+    background: #e8b454;
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 260ms cubic-bezier(0.3, 0.8, 0.2, 1);
+  }
+  .nav-line:hover::after,
+  .nav-line[aria-current='page']::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+
+  /* Headline words come on like windows: lamp light first, then the colour of the text */
+  .lamp-word {
+    animation: lamp-word 1000ms ease-out backwards;
+  }
+  .lit-loop {
+    animation: lit-loop 800ms ease-in-out infinite alternate backwards;
+  }
+  .lit {
+    animation: lit 600ms ease-out backwards;
+  }
+  /* The woven border is woven when the footer comes into view */
+  .tilet {
+    clip-path: inset(0 100% 0 0);
+  }
+  .tilet[data-open] {
+    clip-path: inset(0);
+    transition: clip-path 1500ms steps(26);
+  }
+
+  .grow-x {
+    transform-origin: left;
+    animation: grow-x 650ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .grow-y {
+    transform-origin: bottom;
+    animation: grow-y 550ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  /* A tick or cross that is drawn */
+  .draw :is(path, circle) {
+    stroke-dasharray: 64;
+    animation: draw 700ms ease-out backwards;
+  }
+  .draw path {
+    animation-delay: 250ms;
+  }
+  .sheen {
+    position: relative;
+    overflow: hidden;
+  }
+  .sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.75) 50%, transparent 70%);
+    animation: sheen 1.5s ease-in-out infinite;
+  }
+}
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes drift { from { translate: 0 -2.5%; } to { translate: 0 2.5%; } }
+@keyframes lamp-word { from { opacity: 0; } 35% { opacity: 1; color: #e8b454; } }
+@keyframes lit-loop { from { opacity: 0.15; } to { opacity: 1; } }
+@keyframes lit { from { opacity: 0; } 30% { opacity: 1; } 45% { opacity: 0.4; } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes draw { from { stroke-dashoffset: 64; } }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+@media print {
+  .tilet {
+    clip-path: none !important;
+  }
+  .photo::after {
+    display: none;
   }
 }
 

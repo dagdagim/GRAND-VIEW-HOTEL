@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Clock, CreditCard, Printer, RefreshCw, XCircle } from 'lucide-react';
 import api from '../../api/client';
 import { ErrorState, LoadingRows } from '../../components/common/PageStates';
+import { YourWindow } from '../../components/public/YourWindow';
 import { toast } from '../../components/common/Feedback';
 import { formatDay } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
@@ -129,7 +130,7 @@ export const BookingConfirmationPage: React.FC = () => {
       <div className="mx-auto max-w-3xl space-y-6">
         <div role="status" className={`rounded-[3px] border p-5 sm:p-6 ${headline.box}`}>
           <div className="flex items-start gap-3">
-            <headline.Icon className="mt-1 h-7 w-7 shrink-0" />
+            <headline.Icon key={headline.title} className="draw mt-1 h-7 w-7 shrink-0" />
             <div>
               <h1 className="font-display text-2xl">{headline.title}</h1>
               <p className="mt-1 text-sm">{headline.text}</p>
@@ -161,6 +162,8 @@ export const BookingConfirmationPage: React.FC = () => {
             )}
           </div>
         </div>
+
+        {!ended && <YourWindow roomName={roomType?.name} />}
 
         <article className="print-area rounded-[3px] border border-line bg-white p-5 text-sm sm:p-8">
           <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">

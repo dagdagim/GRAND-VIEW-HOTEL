@@ -32,6 +32,7 @@ import { formatDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import api from '../../api/client';
 import { canOpen } from '../../lib/access';
+import { Glide } from '../../lib/motion';
 
 interface PmsLayoutProps {
   children: React.ReactNode;
@@ -318,7 +319,7 @@ export const PmsLayout: React.FC<PmsLayoutProps> = ({ children }) => {
         </div>
 
         {/* Navigation Items */}
-        <nav aria-label="Staff pages" className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        <nav aria-label="Staff pages" className="relative flex-1 overflow-y-auto px-3 py-4 space-y-6">
           {filteredNavGroups.map((group) => (
             <div key={group.title}>
               {!compact && (
@@ -336,9 +337,10 @@ export const PmsLayout: React.FC<PmsLayoutProps> = ({ children }) => {
                       to={item.path}
                       title={compact ? item.name : undefined}
                       aria-current={active ? 'page' : undefined}
-                      className={`flex items-center space-x-3 px-3 py-2.5 lg:py-2 rounded-lg text-sm font-medium transition-colors ${
+                      data-on={active}
+                      className={`relative z-[1] flex items-center space-x-3 px-3 py-2.5 lg:py-2 rounded-lg text-sm font-medium transition-colors duration-200 ${
                         active
-                          ? 'bg-gold/20 text-gold-light border-l-2 border-gold font-semibold'
+                          ? 'text-gold-light font-semibold'
                           : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
@@ -350,6 +352,7 @@ export const PmsLayout: React.FC<PmsLayoutProps> = ({ children }) => {
               </div>
             </div>
           ))}
+          <Glide on={`${location.pathname} ${compact} ${user?.role}`} className="rounded-lg border-l-2 border-gold bg-gold/20" />
         </nav>
 
         {/* Sidebar Footer: Public website link and User logout */}
@@ -422,9 +425,9 @@ export const PmsLayout: React.FC<PmsLayoutProps> = ({ children }) => {
                 className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
                 title="Notifications"
               >
-                <Bell className="w-5 h-5" />
+                <Bell key={unreadCount} className={`w-5 h-5 origin-top ${unreadCount > 0 ? 'animate-ring' : ''}`} />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-rose-600 text-white text-[11px] font-bold leading-[18px] text-center rounded-full ring-2 ring-white">
+                  <span key={unreadCount} className="animate-bump absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-rose-600 text-white text-[11px] font-bold leading-[18px] text-center rounded-full ring-2 ring-white">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}
@@ -520,7 +523,9 @@ export const PmsLayout: React.FC<PmsLayoutProps> = ({ children }) => {
 
         {/* WORKSPACE CONTENT AREA */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6 bg-slate-50/80">
-          <div className="max-w-7xl mx-auto">{children}</div>
+          <div key={location.pathname} className="page-in max-w-7xl mx-auto">
+            {children}
+          </div>
         </main>
       </div>
     </div>

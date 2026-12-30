@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { telHref, useHotelInfo } from '../../lib/hotel';
+import { useSeen } from '../../lib/motion';
 
 const PAGES: [string, string][] = [
   ['/rooms', 'Rooms and suites'],
@@ -13,10 +14,11 @@ const PAGES: [string, string][] = [
 
 export const Footer: React.FC = () => {
   const hotel = useHotelInfo();
+  const [border, seen] = useSeen<HTMLDivElement>(0);
   const link = 'inline-flex min-h-[44px] items-center text-white/80 underline-offset-4 hover:text-white hover:underline';
   return (
     <footer className="bg-pine-dark text-white">
-      <div className="tilet" aria-hidden />
+      <div ref={border} data-open={seen || undefined} className="tilet" aria-hidden />
       <div className="mx-auto max-w-[1360px] px-5 pb-10 pt-14 sm:px-10 sm:pt-20">
         <div className="grid gap-12 lg:grid-cols-[1.3fr_1fr_1fr]">
           <div>

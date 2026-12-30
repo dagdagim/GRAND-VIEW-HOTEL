@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { HotelScene, Place } from '../../three/hotelScene';
 import { SKIES } from '../../three/skies';
-import { lessMotion, setSky, useSky } from '../../lib/sky';
+import { lessMotion } from '../../lib/motion';
+import { setSky, useSky } from '../../lib/sky';
 
 /**
  * The 3D hotel behind the top of the home page. The sky is painted at once with CSS;

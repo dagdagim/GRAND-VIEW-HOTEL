@@ -7,6 +7,7 @@ import { PublicLayout } from './components/common/PublicLayout';
 import { LoadingCards } from './components/common/PageStates';
 import { PmsLayout } from './components/common/PmsLayout';
 import { canOpen } from './lib/access';
+import { HotelLoader } from './lib/motion';
 
 // Every page is loaded when it is first opened, so guests do not download the staff system.
 const HomePage = lazy(() => import('./pages/public/HomePage').then((m) => ({ default: m.HomePage })));
@@ -39,7 +40,7 @@ const PmsAuditLogsPage = lazy(() => import('./pages/pms/PmsAuditLogsPage').then(
 
 const FullScreenLoader: React.FC<{ label: string }> = ({ label }) => (
   <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-3 bg-stone-50">
-    <div className="h-9 w-9 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+    <HotelLoader />
     <span className="text-sm text-stone-600">{label}</span>
   </div>
 );

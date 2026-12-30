@@ -9,6 +9,7 @@ import { formatDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { readable } from '../../lib/labels';
 import { birr } from '../../lib/money';
+import { Flow } from '../../lib/motion';
 import api from '../../api/client';
 
 const REFRESH_MS = 30_000;
@@ -145,7 +146,7 @@ export const PmsMaintenancePage: React.FC = () => {
           <EmptyState icon={Wrench} title="No repairs here" text="Report a problem when something is broken." />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Flow className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.tickets.map((ticket: any) => {
             const isOpen = OPEN.includes(ticket.status);
             return (
@@ -233,7 +234,7 @@ export const PmsMaintenancePage: React.FC = () => {
               </article>
             );
           })}
-        </div>
+        </Flow>
       )}
 
       <Modal isOpen={!!finishing} onClose={() => setFinishing(null)} title="Finish repair" subtitle={finishing?.issueTitle}>

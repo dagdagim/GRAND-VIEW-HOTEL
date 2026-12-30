@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { PublicRoom } from '../../lib/rooms';
-import { lessMotion } from '../../lib/sky';
+import { lessMotion } from '../../lib/motion';
 import type { RoomScene } from '../../three/roomScene';
 import type { SkyName } from '../../three/skies';
 

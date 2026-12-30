@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { RoomModel } from '../../components/public/RoomModel';
 import { ErrorState, LoadingCards } from '../../components/common/PageStates';
 import { useCurrency } from '../../context/CurrencyContext';
+import { Photo } from '../../lib/motion';
 import { ROOM_PHOTO, usePublicRooms, whereRoomsAre, type PublicRoom } from '../../lib/rooms';
 
 export const RoomsPage: React.FC = () => {
@@ -23,13 +24,13 @@ export const RoomsPage: React.FC = () => {
 
   const picture = (room: PublicRoom) => {
     const inside = insideId === room._id;
-    const choice = 'min-h-[44px] px-4 text-[15px] transition-colors';
+    const choice = 'min-h-[44px] px-4 text-[15px] transition-colors duration-200';
     return (
       <div className="relative aspect-[4/3] overflow-hidden bg-mist lg:aspect-[3/2]">
         {inside ? (
           <RoomModel room={room} sky={dark ? 'night' : 'midday'} />
         ) : (
-          <img src={room.images?.[0] || ROOM_PHOTO} alt={room.name} loading="lazy" className="h-full w-full object-cover" />
+          <Photo src={room.images?.[0] || ROOM_PHOTO} alt={room.name} loading="lazy" className="h-full w-full" />
         )}
         <div className="absolute bottom-3 left-3 flex rounded-[3px] bg-white p-1">
           <button type="button" aria-pressed={!inside} onClick={() => setInsideId('')} className={`${choice} rounded-[2px] ${inside ? 'hover:bg-mist' : 'bg-pine text-white'}`}>

@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { DayClock } from '../../components/public/DayClock';
 import { HotelModel } from '../../components/public/HotelModel';
+import { ShuttleRoute } from '../../components/public/ShuttleRoute';
 import { ErrorState } from '../../components/common/PageStates';
 import { useCurrency } from '../../context/CurrencyContext';
 import { addDays, hotelToday } from '../../lib/dates';
+import { Glide } from '../../lib/motion';
 import { ROOM_PHOTO, usePublicRooms, whereRoomsAre } from '../../lib/rooms';
 import { setSky, useSky } from '../../lib/sky';
 import { SKIES, SKY_NAMES, addisTime, clock, ethiopianClock } from '../../three/skies';
@@ -69,6 +72,18 @@ export const HomePage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
   const [moment, setMoment] = useState(() => Math.max(0, DAY.reduce((last, item, i) => (item.hour * 60 + item.minute <= now.hour * 60 + now.minute ? i : last), 0)));
+  // "Play the day" goes through the hours from the start, until the end or until the visitor picks one
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    if (moment === DAY.length - 1) return setPlaying(false);
+    const timer = window.setTimeout(() => setMoment(moment + 1), 2600);
+    return () => window.clearTimeout(timer);
+  }, [playing, moment]);
+  const pickMoment = (i: number) => {
+    setPlaying(false);
+    setMoment(i);
+  };
 
   const label = 'mb-1.5 block text-sm font-medium text-ink';
 
@@ -83,7 +98,15 @@ export const HomePage: React.FC = () => {
           {/* First screen: what this is, and the dates */}
           <section className="mx-auto flex min-h-[100svh] max-w-[1360px] flex-col justify-between px-5 pb-5 pt-24 sm:px-10 sm:pb-10 lg:pt-32">
             <div className="max-w-[34rem] transition-colors duration-700" style={{ color: SKIES[sky].ink, textShadow: SKIES[sky].lamps === 1 ? '0 1px 14px rgba(8,15,34,.55)' : undefined }}>
-              <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">Thirty-two rooms with a view of Entoto</h1>
+              <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">
+                {'Thirty-two rooms with a view of Entoto'.split(' ').map((word, i) => (
+                  <React.Fragment key={word}>
+                    <span className="lamp-word" style={{ animationDelay: `${150 + i * 110}ms` }}>
+                      {word}
+                    </span>{' '}
+                  </React.Fragment>
+                ))}
+              </h1>
               <p className="mt-4 max-w-[26rem] text-[17px] leading-relaxed sm:mt-5 sm:text-lg">
                 A hotel in Bole, five minutes from Addis Ababa airport by free shuttle.
               </p>
@@ -129,11 +152,12 @@ export const HomePage: React.FC = () => {
                 <p className="hidden px-3 pb-2 pt-2.5 text-[15px] sm:block">
                   It is {clock(now.hour, now.minute)} in Addis Ababa, {ethiopianClock(now.hour, now.minute)} on an Ethiopian clock
                 </p>
-                <div role="radiogroup" aria-label="Time of day in the picture" className={picture ? 'hidden' : 'flex'}>
+                <div role="radiogroup" aria-label="Time of day in the picture" className={picture ? 'hidden' : 'relative flex'}>
+                  <Glide on={sky} className="rounded-[2px] bg-pine" />
                   {SKY_NAMES.map((name) => (
-                    <label key={name} className="relative flex-1 cursor-pointer">
+                    <label key={name} data-on={sky === name} className="relative z-[1] flex-1 cursor-pointer">
                       <input type="radio" name="sky" value={name} checked={sky === name} onChange={() => setSky(name)} className="peer sr-only" />
-                      <span className="flex min-h-[40px] items-center justify-center rounded-[2px] px-3 text-[15px] transition-colors hover:bg-mist peer-checked:bg-pine peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pine sm:px-4">
+                      <span className="flex min-h-[40px] items-center justify-center rounded-[2px] px-3 text-[15px] transition-colors duration-200 hover:bg-mist peer-checked:bg-transparent peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pine sm:px-4">
                         {SKIES[name].label}
                       </span>
                     </label>
@@ -162,11 +186,12 @@ export const HomePage: React.FC = () => {
                 </div>
               ) : (
                 <>
-                  <div role="radiogroup" aria-label="Room type" className="mt-4 max-lg:-mx-5 max-lg:flex max-lg:gap-2 max-lg:overflow-x-auto max-lg:px-5 max-lg:pb-1 max-lg:scrollbar-none sm:max-lg:-mx-7 sm:max-lg:px-7">
+                  <div role="radiogroup" aria-label="Room type" className="relative mt-4 max-lg:-mx-5 max-lg:flex max-lg:gap-2 max-lg:overflow-x-auto max-lg:px-5 max-lg:pb-1 max-lg:scrollbar-none sm:max-lg:-mx-7 sm:max-lg:px-7">
+                    <Glide on={room._id} className="rounded-[3px] bg-pine" />
                     {rooms.map((item) => (
-                      <label key={item._id} className="relative block cursor-pointer max-lg:shrink-0">
+                      <label key={item._id} data-on={item._id === room._id} className="relative z-[1] block cursor-pointer max-lg:shrink-0">
                         <input type="radio" name="room" checked={item._id === room._id} onChange={() => setRoomId(item._id)} className="peer sr-only" />
-                        <span className="flex min-h-[46px] items-center justify-between gap-4 border-line transition-colors peer-checked:bg-pine peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pine max-lg:rounded-[3px] max-lg:border max-lg:px-4 lg:border-b lg:px-3 lg:hover:bg-mist lg:peer-checked:hover:bg-pine">
+                        <span className="flex min-h-[46px] items-center justify-between gap-4 border-line transition-colors duration-200 peer-checked:border-transparent peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pine max-lg:rounded-[3px] max-lg:border max-lg:px-4 lg:border-b lg:px-3 lg:hover:bg-mist lg:peer-checked:hover:bg-transparent">
                           <span className="whitespace-nowrap">{item.name}</span>
                           <span className="whitespace-nowrap text-[15px] tabular-nums opacity-85 max-lg:hidden">{formatPrice(item.basePrice)}</span>
                         </span>
@@ -174,8 +199,10 @@ export const HomePage: React.FC = () => {
                     ))}
                   </div>
                   <div aria-live="polite" className="mt-5 flex gap-4">
-                    <img src={room.images?.[0] || ROOM_PHOTO} alt="" className="h-24 w-24 shrink-0 bg-mist object-cover sm:h-28 sm:w-32" />
-                    <div className="min-w-0">
+                    <div className="h-24 w-24 shrink-0 bg-mist sm:h-28 sm:w-32">
+                      <img key={room._id} src={room.images?.[0] || ROOM_PHOTO} alt="" className="h-full w-full animate-unroll object-cover" />
+                    </div>
+                    <div key={room._id} className="min-w-0 animate-from-right">
                       <p className="font-display text-xl leading-snug">{room.sizeSquareMeters} m², {room.bedType.toLowerCase()}</p>
                       <p className="mt-1 text-[15px] leading-snug text-moss">{whereRoomsAre(room.places)}</p>
                       <p className="mt-2 leading-snug">
@@ -208,12 +235,28 @@ export const HomePage: React.FC = () => {
             <p className="mt-4 max-w-md text-[17px] leading-relaxed text-moss">
               Ethiopian clocks count from sunrise, so six in the morning is twelve o’clock. Here is one day, told in both.
             </p>
+            <div className="mt-6 flex items-center gap-5">
+              <DayClock hour={DAY[moment].hour} minute={DAY[moment].minute} className="h-32 w-32 shrink-0 rounded-full border border-line lg:hidden" />
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!playing) setMoment(0);
+                    setPlaying(!playing);
+                  }}
+                  className="btn-line"
+                >
+                  {playing ? 'Stop the clock' : 'Play the day'}
+                </button>
+                <p className="max-w-[15rem] text-[15px] leading-snug text-moss">On the clock, the inner numbers are the Ethiopian hours.</p>
+              </div>
+            </div>
             <ol className="mt-8 border-t border-line">
               {DAY.map((item, i) => {
                 const open = i === moment;
                 return (
                   <li key={item.title} className="border-b border-line">
-                    <button type="button" aria-expanded={open} onClick={() => setMoment(i)} className="grid min-h-[56px] w-full grid-cols-[4.2rem_1fr_auto] items-baseline gap-3 py-3.5 text-left transition-colors hover:text-pine-soft">
+                    <button type="button" aria-expanded={open} onClick={() => pickMoment(i)} className="grid min-h-[56px] w-full grid-cols-[4.2rem_1fr_auto] items-baseline gap-3 py-3.5 text-left transition-colors hover:text-pine-soft">
                       <span className="tabular-nums">{clock(item.hour, item.minute)}</span>
                       <span className="font-display text-[1.35rem] leading-snug">{item.title}</span>
                       <span className="text-[15px] tabular-nums text-moss">{ethiopianClock(item.hour, item.minute)}</span>
@@ -243,6 +286,7 @@ export const HomePage: React.FC = () => {
                 style={{ clipPath: i <= moment ? 'inset(0)' : 'inset(100% 0 0 0)' }}
               />
             ))}
+            <DayClock hour={DAY[moment].hour} minute={DAY[moment].minute} className="absolute bottom-7 left-7 h-52 w-52 drop-shadow-[0_10px_24px_rgba(8,15,34,.35)]" />
           </div>
         </div>
       </section>
@@ -253,21 +297,7 @@ export const HomePage: React.FC = () => {
           <h2 id="way" className="scroll-mt-28 max-w-lg text-4xl leading-[1.1] sm:text-[2.75rem]">
             Off the plane, in your room
           </h2>
-          <ol className="mt-12 grid sm:mt-16 sm:grid-cols-[1fr_2fr_auto]">
-            {[
-              ['Bole International Airport', 'Free shuttle, every 30 minutes, day and night', '5 minutes'],
-              ['Grand View Hotel', 'Cameroon Street, Bole', '10 minutes'],
-              ['African Union headquarters', 'Ask reception for a car', '']
-            ].map(([name, text, next], i) => (
-              <li key={name} className="relative pb-10 pl-8 last:pb-0 sm:pb-0 sm:pl-0 sm:pt-9">
-                {next && <span aria-hidden className="absolute left-[7px] top-3 h-full w-px bg-pine sm:left-0 sm:top-[7px] sm:h-px sm:w-full" />}
-                <span aria-hidden className={`absolute left-0 top-1.5 h-[15px] w-[15px] rotate-45 border border-pine sm:top-0 ${i === 1 ? 'bg-lamp' : 'bg-mist'}`} />
-                {next && <span className="mb-2 block text-pine max-sm:absolute max-sm:bottom-2 max-sm:mb-0 sm:absolute sm:left-1/2 sm:-top-6">{next}</span>}
-                <h3 className="text-[1.35rem] leading-snug">{name}</h3>
-                <p className="mt-1 max-w-[16rem] text-moss max-sm:pb-6">{text}</p>
-              </li>
-            ))}
-          </ol>
+          <ShuttleRoute />
           <Link to="/contact" className="btn-line mt-12">
             Arrange a pickup
           </Link>

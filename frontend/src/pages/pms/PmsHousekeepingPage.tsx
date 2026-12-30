@@ -8,6 +8,7 @@ import { toast } from '../../components/common/Feedback';
 import { formatDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { readable } from '../../lib/labels';
+import { Flow } from '../../lib/motion';
 import api from '../../api/client';
 
 const REFRESH_MS = 30_000;
@@ -154,7 +155,7 @@ export const PmsHousekeepingPage: React.FC = () => {
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Flow className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {data.tasks.map((task: any) => {
             const next = NEXT[task.stage];
             return (
@@ -227,7 +228,7 @@ export const PmsHousekeepingPage: React.FC = () => {
               </article>
             );
           })}
-        </div>
+        </Flow>
       )}
 
       <Modal isOpen={!!form} onClose={() => setForm(null)} title="Add cleaning task">

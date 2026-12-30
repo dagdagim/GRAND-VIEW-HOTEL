@@ -4,6 +4,7 @@ import guestClient from '../../api/guestClient';
 import { errorMessage } from '../../lib/errors';
 import { percent, useHotelInfo } from '../../lib/hotel';
 import { birr } from '../../lib/money';
+import { Count } from '../../lib/motion';
 import { toast } from '../common/Feedback';
 import { Field, FilterTabs, inputClass } from '../common/Form';
 import { Modal } from '../common/Modal';
@@ -18,7 +19,9 @@ const Quantity: React.FC<{ name: string; value: number; onChange: (change: numbe
     <button type="button" aria-label={`One less ${name}`} onClick={() => onChange(-1)} className="p-3 text-stone-700 hover:bg-stone-50">
       <Minus className="h-4 w-4" />
     </button>
-    <span className="min-w-[20px] text-center text-sm font-bold text-stone-900">{value}</span>
+    <span key={value} className="min-w-[20px] animate-bump text-center text-sm font-bold text-stone-900">
+      {value}
+    </span>
     <button type="button" aria-label={`One more ${name}`} disabled={value >= MAX_QUANTITY} onClick={() => onChange(1)} className="p-3 text-stone-700 hover:bg-stone-50 disabled:opacity-40">
       <Plus className="h-4 w-4" />
     </button>
@@ -109,7 +112,7 @@ export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) =>
       {shown.length === 0 ? (
         <EmptyState icon={Utensils} title={words ? 'No dish matches your search' : 'Nothing on the menu right now'} />
       ) : (
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+        <ul key={category} className="deal mt-4 grid gap-4 sm:grid-cols-2">
           {shown.map((dish) => (
             <li key={dish._id} className="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
               <img
@@ -153,13 +156,15 @@ export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) =>
       )}
 
       {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white p-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        <div className="fixed inset-x-0 bottom-0 z-40 animate-slide-up border-t border-stone-200 bg-white p-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           <button type="button" onClick={() => setReviewing(true)} className={`${guestButton} mx-auto flex w-full max-w-3xl !justify-between`}>
             <span className="flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4" />
+              <ShoppingBag key={count} className="h-4 w-4 animate-bump" />
               See order ({count})
             </span>
-            <span>{birr(total)}</span>
+            <span className="tabular-nums">
+              <Count value={birr(total)} />
+            </span>
           </button>
         </div>
       )}

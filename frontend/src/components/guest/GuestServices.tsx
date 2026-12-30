@@ -48,11 +48,11 @@ export const GuestServices: React.FC<{ onSent: () => void }> = ({ onSent }) => {
     if (yes) send('checkout', '/guest-portal/express-checkout', { preferredTime: 'As soon as possible' }, 'Reception is preparing your bill.');
   };
 
-  const tile = 'flex items-start gap-3 rounded-2xl border border-stone-200 bg-white p-4 text-left shadow-sm transition-colors hover:border-gold-dark disabled:opacity-50';
+  const tile = 'flex items-start gap-3 rounded-2xl border border-stone-200 bg-white p-4 text-left shadow-sm transition duration-200 hover:border-gold-dark active:scale-[0.98] disabled:opacity-50';
 
   return (
     <section aria-label="Services" className="space-y-5">
-      <ul className="grid gap-3 sm:grid-cols-2">
+      <ul className="deal grid gap-3 sm:grid-cols-2">
         {QUICK.map((option) => (
           <li key={option.title}>
             <button type="button" disabled={!!sending} onClick={() => quick(option)} className={`${tile} h-full w-full`}>

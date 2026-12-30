@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { Photo } from '../../lib/motion';
 
 export const AboutPage: React.FC = () => (
   <main>
@@ -7,7 +8,7 @@ export const AboutPage: React.FC = () => (
       <h1 className="max-w-3xl text-[2.6rem] leading-[1.06] sm:text-6xl">A small hotel on Cameroon Street</h1>
     </div>
     <figure className="mt-10 sm:mt-14">
-      <img src="/hotel-model.webp" alt="Drawing of the hotel in the evening, with lit windows and the Entoto hills behind it" className="h-[52vh] min-h-[320px] w-full bg-pine-dark object-cover object-[72%_60%]" />
+      <Photo src="/hotel-model.webp" alt="Drawing of the hotel in the evening, with lit windows and the Entoto hills behind it" style={{ objectPosition: '72% 60%' }} className="h-[52vh] min-h-[320px] w-full" />
       <figcaption className="mx-auto max-w-[1360px] px-5 pt-2 text-[15px] text-moss sm:px-10">The hotel as a model. The real building may differ in detail.</figcaption>
     </figure>
 

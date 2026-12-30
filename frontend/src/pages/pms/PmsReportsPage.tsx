@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BedDouble, Download, TrendingUp, Wallet, Percent } from 'lucide-react';
 import { StatCard } from '../../components/common/StatCard';
+import { SalesChart } from '../../components/pms/SalesChart';
 import { Button, FilterTabs, PageHeader } from '../../components/common/Form';
 import { ErrorState, LoadingCards } from '../../components/common/PageStates';
 import { formatDay } from '../../lib/dates';
@@ -30,7 +31,7 @@ const Shares: React.FC<{ title: string; empty: string; rows: { label: string; de
         <p className="py-8 text-center text-sm text-slate-500">{empty}</p>
       ) : (
         <ul className="mt-4 space-y-4">
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <li key={row.label}>
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="text-slate-700">
@@ -40,7 +41,7 @@ const Shares: React.FC<{ title: string; empty: string; rows: { label: string; de
                 <span className="shrink-0 font-semibold tabular-nums text-slate-900">{row.text}</span>
               </div>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-navy-600" style={{ width: `${(row.value / whole) * 100}%` }} />
+                <div className="grow-x h-full rounded-full bg-navy-600" style={{ width: `${(row.value / whole) * 100}%`, animationDelay: `${index * 70}ms` }} />
               </div>
             </li>
           ))}
@@ -107,7 +108,7 @@ export const PmsReportsPage: React.FC = () => {
         <LoadingCards cards={4} label="Loading the report" className="grid grid-cols-2 gap-4 lg:grid-cols-4" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="deal grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard title="Sales" value={birr(summary.totalRevenue)} subtext="Before VAT, service charge and discounts" icon={TrendingUp} />
             <StatCard title="Payments received" value={birr(summary.paymentsReceived)} subtext={summary.refundsGiven > 0 ? `After ${birr(summary.refundsGiven)} in refunds` : 'VAT and service charge included'} icon={Wallet} />
             <StatCard
@@ -123,6 +124,8 @@ export const PmsReportsPage: React.FC = () => {
               icon={BedDouble}
             />
           </div>
+
+          <SalesChart days={data.dailyMetrics} totalRooms={report.totalRooms} />
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Shares

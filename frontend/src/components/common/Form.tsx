@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Glide } from '../../lib/motion';
 
 export const inputClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-gold-dark focus:outline-none disabled:bg-slate-100 disabled:text-slate-500';
@@ -41,7 +42,7 @@ export const Button: React.FC<
   <button
     type={type}
     disabled={disabled || busy}
-    className={`inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+    className={`inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${
       small ? 'min-h-[34px] px-3 py-1.5 text-xs' : 'min-h-[40px] px-4 py-2 text-sm'
     } ${variants[variant]} ${className}`}
     {...rest}
@@ -90,17 +91,19 @@ export const FilterTabs: React.FC<{
   onChange: (value: string) => void;
   options: { value: string; label: string; count?: number }[];
 }> = ({ label, value, onChange, options }) => (
-  <div role="group" aria-label={label} className="scrollbar-none -mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5">
+  <div role="group" aria-label={label} className="scrollbar-none relative -mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5">
+    <Glide on={value} className="rounded-lg bg-slate-900" />
     {options.map((option) => (
       <button
         key={option.value}
         type="button"
         aria-pressed={value === option.value}
+        data-on={value === option.value}
         onClick={() => onChange(option.value)}
-        className={`shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+        className={`relative shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors duration-200 ${
           value === option.value
-            ? 'border-slate-900 bg-slate-900 text-white'
-            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+            ? 'border-transparent text-white'
+            : 'border-slate-200 text-slate-600 hover:border-slate-400'
         }`}
       >
         {option.label}

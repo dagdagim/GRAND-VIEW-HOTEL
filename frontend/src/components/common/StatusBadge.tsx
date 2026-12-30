@@ -56,7 +56,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, type = 'room',
 
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide border uppercase ${getBadgeStyle()} ${className}`}
+      className={`inline-flex items-center transition-colors duration-300 whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide border uppercase ${getBadgeStyle()} ${className}`}
     >
       <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-75"></span>
       {formatText(status)}

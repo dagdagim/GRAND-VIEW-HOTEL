@@ -34,11 +34,11 @@ export const PmsLoginPage: React.FC = () => {
         <p className="mt-1 text-sm text-gold-300">Staff system</p>
       </div>
 
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+      <div className="animate-pop-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
         <h1 className="text-xl font-bold text-slate-900">Sign in</h1>
 
         {error && (
-          <p role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <p role="alert" className="animate-shake mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
             {error}
           </p>
         )}

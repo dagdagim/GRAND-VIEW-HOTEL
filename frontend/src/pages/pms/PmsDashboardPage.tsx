@@ -21,6 +21,7 @@ import { formatDateTime, formatDay, formatShortDay, hotelToday, toDay } from '..
 import { errorMessage } from '../../lib/errors';
 import { guestName, readable } from '../../lib/labels';
 import { birr } from '../../lib/money';
+import { Count } from '../../lib/motion';
 import api from '../../api/client';
 
 const REFRESH_MS = 30_000;
@@ -69,11 +70,11 @@ const RoomBar: React.FC<{ metrics: any }> = ({ metrics }) => {
   ];
   return (
     <div className="p-5">
-      <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-slate-100">
+      <div className="grow-x flex h-3 gap-0.5 overflow-hidden rounded-full bg-slate-100">
         {parts
           .filter((part) => part.count > 0)
           .map((part) => (
-            <div key={part.label} className={part.color} style={{ flexGrow: part.count }} />
+            <div key={part.label} className={`${part.color} transition-[flex-grow] duration-700 ease-out`} style={{ flexGrow: part.count }} />
           ))}
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-5">
@@ -83,7 +84,9 @@ const RoomBar: React.FC<{ metrics: any }> = ({ metrics }) => {
               <span className={`h-2 w-2 shrink-0 rounded-full ${part.color}`} />
               {part.label}
             </dt>
-            <dd className="text-lg font-bold tabular-nums text-slate-900">{part.count}</dd>
+            <dd className="text-lg font-bold tabular-nums text-slate-900">
+              <Count value={part.count} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -139,7 +142,7 @@ export const PmsDashboardPage: React.FC = () => {
             </p>
           )}
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="deal grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard
               title="Rooms occupied"
               value={`${metrics.occupancyRate}%`}

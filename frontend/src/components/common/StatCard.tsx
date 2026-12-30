@@ -1,4 +1,5 @@
 import React from 'react';
+import { Count } from '../../lib/motion';
 
 interface StatCardProps {
   title: string;
@@ -31,7 +32,9 @@ export const StatCard: React.FC<StatCardProps> = ({
         </span>
       </div>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2">
-        <span className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums">{value}</span>
+        <span className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums">
+          <Count value={value} />
+        </span>
         {trend && (
           <span className={`text-xs font-medium ${trend.isPositive ? 'text-emerald-700' : 'text-rose-700'}`}>
             {trend.isPositive ? '↑' : '↓'} {trend.value}
@@ -44,7 +47,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   const box = `block w-full text-left bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs ${className}`;
 
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${box} transition-colors hover:border-slate-400`}>
+    <button type="button" onClick={onClick} className={`${box} transition duration-200 hover:-translate-y-0.5 hover:border-slate-400 hover:shadow-md active:translate-y-0`}>
       {body}
     </button>
   ) : (

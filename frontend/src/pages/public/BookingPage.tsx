@@ -34,6 +34,7 @@ export const BookingPage: React.FC = () => {
   const promoCode = (searchParams.get('promo') || '').toUpperCase().slice(0, 40);
 
   const [step, setStep] = useState(1);
+  const [enter, setEnter] = useState('');
   const [stay, setStay] = useState(() => {
     const from = searchParams.get('checkIn');
     const to = searchParams.get('checkOut');
@@ -85,6 +86,7 @@ export const BookingPage: React.FC = () => {
   const goTo = (next: number) => {
     setBookingError('');
     setStep(next);
+    setEnter(next > step ? 'animate-from-right' : 'animate-from-left');
     top.current?.scrollIntoView({ block: 'start' });
   };
 
@@ -198,7 +200,11 @@ export const BookingPage: React.FC = () => {
             const reached = step >= number;
             return (
               <React.Fragment key={label}>
-                {index > 0 && <li aria-hidden className={`h-px flex-1 ${reached ? 'bg-pine' : 'bg-line'}`} />}
+                {index > 0 && (
+                  <li aria-hidden className="h-px flex-1 bg-line">
+                    <span className={`block h-px origin-left bg-pine transition-transform duration-500 ease-out ${reached ? '' : 'scale-x-0'}`} />
+                  </li>
+                )}
                 <li aria-current={step === number ? 'step' : undefined}>
                   <button
                     type="button"
@@ -207,7 +213,7 @@ export const BookingPage: React.FC = () => {
                     className={`flex min-h-[44px] items-center gap-2 disabled:cursor-default ${reached ? 'text-ink' : 'text-moss'}`}
                   >
                     <span
-                      className={`flex h-7 w-7 items-center justify-center rounded-full text-sm ${
+                      className={`flex h-7 w-7 items-center justify-center rounded-full text-sm transition-colors delay-300 duration-300 ${
                         reached ? 'bg-pine text-white' : 'bg-mist text-moss'
                       }`}
                     >
@@ -232,7 +238,7 @@ export const BookingPage: React.FC = () => {
         )}
 
         {step === 1 && (
-          <div className="space-y-6">
+          <div className={`space-y-6 ${enter}`}>
             <section aria-label="Dates and guests" className="grid grid-cols-2 gap-4 rounded-[3px] border border-line bg-white p-5 lg:grid-cols-4">
               <Field label="Check-in">
                 <input type="date" min={today} value={stay.checkIn} onChange={(e) => changeCheckIn(e.target.value)} className="site-input" />
@@ -265,7 +271,7 @@ export const BookingPage: React.FC = () => {
             ) : rooms.length === 0 ? (
               <EmptyState icon={Bed} title="No room fits this many guests" text="Try fewer guests, or book two rooms." />
             ) : (
-              <ul className="space-y-5">
+              <ul className="deal space-y-5">
                 {rooms.map((item) => {
                   const left = item.availableRoomsCount;
                   const problem = left <= 0 ? 'Sold out for these dates' : fits(item) ? '' : 'Too small for your group';
@@ -346,7 +352,7 @@ export const BookingPage: React.FC = () => {
                   e.preventDefault();
                   goTo(3);
                 }}
-                className="space-y-4 rounded-[3px] border border-line bg-white p-5 sm:p-7"
+                className={`space-y-4 rounded-[3px] border border-line bg-white p-5 sm:p-7 ${enter}`}
               >
                 <div>
                   <h2 className="font-display text-2xl text-ink">Your details</h2>
@@ -387,7 +393,7 @@ export const BookingPage: React.FC = () => {
                 </div>
               </form>
             ) : (
-              <section className="space-y-5 rounded-[3px] border border-line bg-white p-5 sm:p-7">
+              <section className={`space-y-5 rounded-[3px] border border-line bg-white p-5 sm:p-7 ${enter}`}>
                 <h2 className="font-display text-2xl text-ink">How would you like to pay?</h2>
                 <fieldset className="space-y-3">
                   <legend className="sr-only">Payment method</legend>

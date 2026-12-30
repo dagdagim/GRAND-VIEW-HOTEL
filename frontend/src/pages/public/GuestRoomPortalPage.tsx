@@ -16,6 +16,7 @@ import { guestButton, guestButtonLight } from '../../components/guest/styles';
 import { formatDay } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { telHref } from '../../lib/hotel';
+import { Glide } from '../../lib/motion';
 import { wifiQr } from '../../lib/wifi';
 
 const TOKEN_KEY = 'guest_portal_token';
@@ -196,7 +197,7 @@ export const GuestRoomPortalPage: React.FC = () => {
     (activity?.orders.filter(isOpenOrder).length || 0) +
     (activity?.requests.filter((request) => ['PENDING', 'IN_PROGRESS'].includes(request.status)).length || 0);
 
-  const tile = 'flex min-h-[76px] flex-col items-start justify-between gap-2 rounded-2xl border p-3 text-left text-sm font-semibold transition-colors disabled:opacity-60';
+  const tile = 'flex min-h-[76px] flex-col items-start justify-between gap-2 rounded-2xl border p-3 text-left text-sm font-semibold transition duration-200 active:scale-[0.97] disabled:opacity-60';
   const plainTile = `${tile} border-stone-200 bg-white text-stone-800 hover:border-gold-dark`;
 
   return (
@@ -245,7 +246,7 @@ export const GuestRoomPortalPage: React.FC = () => {
         </div>
 
         {stay.dayFinished && (
-          <div className="flex flex-col gap-3 rounded-2xl bg-navy-900 p-4 text-white sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex animate-pop-in flex-col gap-3 rounded-2xl bg-navy-900 p-4 text-white sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm leading-relaxed">
               <span className="font-semibold">Sleep well.</span>{' '}
               {stay.wakeUpCallTime ? `We will call you at ${stay.wakeUpCallTime}.` : 'No wake-up call is set.'}
@@ -266,15 +267,17 @@ export const GuestRoomPortalPage: React.FC = () => {
         )}
 
         <nav ref={tabBar} aria-label="Room pages" className="sticky top-0 z-30 -mx-4 scroll-mt-0 border-b border-stone-200 bg-stone-50 px-4">
-          <div className="grid grid-cols-4">
+          <div className="relative grid grid-cols-4">
+            <Glide on={tab} className="border-b-2 border-stone-900" />
             {TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 aria-current={tab === id ? 'page' : undefined}
+                data-on={tab === id}
                 onClick={() => (id === 'status' ? showStatus() : openTab(id))}
-                className={`flex flex-col items-center gap-1 border-b-2 py-3 text-xs font-semibold sm:flex-row sm:justify-center sm:gap-2 sm:text-sm ${
-                  tab === id ? 'border-stone-900 text-stone-900' : 'border-transparent text-stone-500 hover:text-stone-800'
+                className={`flex flex-col items-center gap-1 py-3.5 text-xs font-semibold transition-colors duration-200 sm:flex-row sm:justify-center sm:gap-2 sm:text-sm ${
+                  tab === id ? 'text-stone-900' : 'text-stone-500 hover:text-stone-800'
                 }`}
               >
                 <Icon className="h-5 w-5" />
@@ -291,9 +294,13 @@ export const GuestRoomPortalPage: React.FC = () => {
         <div hidden={tab !== 'menu'}>
           <GuestMenu onOrdered={showStatus} />
         </div>
-        {tab === 'services' && <GuestServices onSent={showStatus} />}
-        {tab === 'status' && <GuestStatus activity={activity} error={activityError} now={now} onRetry={loadActivity} />}
-        {tab === 'bill' && <GuestBill />}
+        {tab !== 'menu' && (
+          <div key={tab} className="page-in">
+            {tab === 'services' && <GuestServices onSent={showStatus} />}
+            {tab === 'status' && <GuestStatus activity={activity} error={activityError} now={now} onRetry={loadActivity} />}
+            {tab === 'bill' && <GuestBill />}
+          </div>
+        )}
       </main>
 
       <Modal isOpen={showWifi} onClose={() => setShowWifi(false)} title="Wi-Fi" maxWidth="sm">

@@ -45,6 +45,20 @@ const Badge: React.FC<{ status: [string, keyof typeof tones] }> = ({ status: [la
   <span className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold ${tones[tone]}`}>{label}</span>
 );
 
+/** How far an open order is: with the kitchen, cooking, on the way. The part that is happening now shimmers. */
+const Steps: React.FC<{ status: string }> = ({ status }) => {
+  const now = ['NEW', 'PREPARING', 'READY'].indexOf(status);
+  return (
+    <div aria-hidden className="mt-3 flex gap-1.5">
+      {[0, 1, 2].map((step) => (
+        <span key={step} className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200">
+          <span className={`block h-full origin-left rounded-full bg-gold-dark transition-transform duration-700 ease-out ${step > now ? 'scale-x-0' : ''} ${step === now ? 'sheen' : ''}`} />
+        </span>
+      ))}
+    </div>
+  );
+};
+
 const card = 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm';
 
 /** What the guest ordered and asked for, and how far it is. */
@@ -73,6 +87,7 @@ export const GuestStatus: React.FC<{ activity: GuestActivity | null; error: stri
                   <Badge status={ORDER_STATUS[order.status] || [order.status, 'off']} />
                 </div>
                 {isOpenOrder(order) && <p className="mt-2 text-sm font-semibold text-stone-900">{readyText(order, now)}</p>}
+                {isOpenOrder(order) && <Steps status={order.status} />}
                 <ul className="mt-2 space-y-1 text-sm text-stone-700">
                   {order.items?.map((item: any, index: number) => (
                     <li key={index}>

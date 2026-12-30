@@ -6,6 +6,7 @@ interface ToastItem {
   id: number;
   kind: ToastKind;
   text: string;
+  leaving?: boolean;
 }
 interface ConfirmOptions {
   title: string;
@@ -35,7 +36,10 @@ export const FeedbackHost: React.FC = () => {
   const resolver = useRef<((answer: boolean) => void) | null>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
 
-  const dismiss = (id: number) => setToasts((items) => items.filter((item) => item.id !== id));
+  const dismiss = (id: number) => {
+    setToasts((items) => items.map((item) => (item.id === id ? { ...item, leaving: true } : item)));
+    window.setTimeout(() => setToasts((items) => items.filter((item) => item.id !== id)), 180);
+  };
 
   const answer = (value: boolean) => {
     resolver.current?.(value);
@@ -79,12 +83,12 @@ export const FeedbackHost: React.FC = () => {
           <div
             key={item.id}
             role={item.kind === 'error' ? 'alert' : 'status'}
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-xl animate-pop-in"
+            className={`pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-xl ${item.leaving ? 'animate-leave' : 'animate-pop-in'}`}
           >
             {item.kind === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="draw w-5 h-5 shrink-0 text-emerald-600" />
             ) : (
-              <XCircle className="w-5 h-5 shrink-0 text-rose-600" />
+              <XCircle className="draw w-5 h-5 shrink-0 text-rose-600" />
             )}
             <span className="flex-1 leading-snug break-words">{item.text}</span>
             <button

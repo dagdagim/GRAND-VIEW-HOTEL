@@ -16,6 +16,7 @@ import { WalkInModal } from '../../components/pms/frontdesk/WalkInModal';
 import { errorMessage } from '../../lib/errors';
 import { formatDateTime, formatShortDay, hotelToday, toDay } from '../../lib/dates';
 import { guestName, readable } from '../../lib/labels';
+import { Flow } from '../../lib/motion';
 import api from '../../api/client';
 
 const STATUSES = ['AVAILABLE', 'OCCUPIED', 'RESERVED', 'DIRTY', 'CLEANING', 'MAINTENANCE', 'OUT_OF_SERVICE'];
@@ -38,7 +39,9 @@ const Panel: React.FC<{
     {count === 0 ? (
       <p className="px-4 py-6 text-center text-sm text-slate-500">{empty}</p>
     ) : (
-      <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">{children}</ul>
+      <Flow as="ul" className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+        {children}
+      </Flow>
     )}
   </section>
 );
@@ -300,7 +303,7 @@ export const PmsFrontDeskPage: React.FC = () => {
               />
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <Flow className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {shown.map((room) => (
                 <RoomCard
                   key={room._id}
@@ -322,7 +325,7 @@ export const PmsFrontDeskPage: React.FC = () => {
                   }
                 />
               ))}
-            </div>
+            </Flow>
           )}
         </>
       )}

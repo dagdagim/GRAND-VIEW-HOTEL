@@ -3,7 +3,7 @@ import { AlertTriangle, Inbox, RefreshCw } from 'lucide-react';
 
 /** Grey placeholder rows shown while a list or page loads. */
 export const LoadingRows: React.FC<{ rows?: number; label?: string }> = ({ rows = 5, label = 'Loading' }) => (
-  <div role="status" aria-label={label} className="space-y-3 p-5 animate-pulse">
+  <div role="status" aria-label={label} className="sheen space-y-3 p-5">
     {Array.from({ length: rows }, (_, index) => (
       <div key={index} className="flex items-center gap-4">
         <div className="h-9 w-9 shrink-0 rounded-lg bg-slate-200/80" />
@@ -22,9 +22,9 @@ export const LoadingCards: React.FC<{ cards?: number; label?: string; className?
   label = 'Loading',
   className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
 }) => (
-  <div role="status" aria-label={label} className={`${className} animate-pulse`}>
+  <div role="status" aria-label={label} className={className}>
     {Array.from({ length: cards }, (_, index) => (
-      <div key={index} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+      <div key={index} className="sheen space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="h-5 w-1/3 rounded bg-slate-200/80" />
         <div className="h-3 w-2/3 rounded bg-slate-100" />
         <div className="h-3 w-1/2 rounded bg-slate-100" />
