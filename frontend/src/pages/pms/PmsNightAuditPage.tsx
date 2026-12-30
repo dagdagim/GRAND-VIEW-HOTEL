@@ -150,14 +150,14 @@ export const PmsNightAuditPage: React.FC = () => {
                 {next.missing.map((booking: any) => (
                   <li key={booking._id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div className="min-w-0 text-sm">
-                      <p className="font-semibold text-slate-900">{guestName(booking.guest)} did not arrive</p>
+                      <p className="font-semibold text-slate-900">{guestName(booking.guest)} {next.isOver ? 'did not arrive' : 'has not arrived yet'}</p>
                       <p className="text-xs text-slate-500">
                         Due {formatShortDay(booking.checkInDate)}, {booking.roomType?.name}
                         {booking.assignedRoom && `, Room ${booking.assignedRoom.roomNumber}`}, {booking.guest?.phone}
                       </p>
                     </div>
                     <Button small variant="secondary" onClick={() => setBookingId(booking._id)} className="shrink-0 self-start sm:self-auto">
-                      No-show or change
+                      {next.isOver ? 'No-show or change' : 'See booking'}
                     </Button>
                   </li>
                 ))}
