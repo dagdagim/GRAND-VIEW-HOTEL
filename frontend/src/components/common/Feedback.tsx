@@ -77,13 +77,13 @@ export const FeedbackHost: React.FC = () => {
     <>
       <div
         aria-live="polite"
-        className="no-print fixed z-[70] inset-x-4 bottom-4 sm:left-auto sm:right-6 sm:bottom-6 sm:w-96 space-y-2 pointer-events-none"
+        className="no-print fixed z-[70] inset-x-4 bottom-20 sm:left-auto sm:right-6 sm:w-96 lg:bottom-6 space-y-2 pointer-events-none"
       >
         {toasts.map((item) => (
           <div
             key={item.id}
             role={item.kind === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-800 shadow-xl ${item.leaving ? 'animate-leave' : 'animate-pop-in'}`}
+            className={`pointer-events-auto flex items-start gap-3 rounded-md border border-line bg-white p-3.5 text-sm text-ink shadow-xl ${item.leaving ? 'animate-leave' : 'animate-pop-in'}`}
           >
             {item.kind === 'success' ? (
               <CheckCircle2 className="draw w-5 h-5 shrink-0 text-emerald-600" />
@@ -95,7 +95,7 @@ export const FeedbackHost: React.FC = () => {
               type="button"
               aria-label="Dismiss message"
               onClick={() => dismiss(item.id)}
-              className="-m-1 p-1 rounded text-slate-400 hover:text-slate-700"
+              className="-m-1 p-1 rounded text-moss hover:text-ink-soft"
             >
               <X className="w-4 h-4" />
             </button>
@@ -105,13 +105,13 @@ export const FeedbackHost: React.FC = () => {
 
       {question && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fade-in">
-          <div className="absolute inset-0 bg-slate-900/60" onClick={() => answer(false)} />
+          <div className="absolute inset-0 bg-pine-dark/60" onClick={() => answer(false)} />
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-title"
             aria-describedby="confirm-message"
-            className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl animate-pop-in"
+            className="relative w-full max-w-sm rounded-md bg-white p-6 shadow-2xl animate-pop-in"
           >
             <div className="flex items-start gap-3">
               {question.danger && (
@@ -120,10 +120,10 @@ export const FeedbackHost: React.FC = () => {
                 </span>
               )}
               <div>
-                <h2 id="confirm-title" className="text-lg font-bold text-slate-900">
+                <h2 id="confirm-title" className="text-lg font-bold text-ink">
                   {question.title}
                 </h2>
-                <p id="confirm-message" className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                <p id="confirm-message" className="mt-1.5 text-sm leading-relaxed text-ink-soft">
                   {question.message}
                 </p>
               </div>
@@ -133,15 +133,15 @@ export const FeedbackHost: React.FC = () => {
                 ref={cancelButton}
                 type="button"
                 onClick={() => answer(false)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                className="rounded border border-edge px-4 py-2 text-sm font-semibold text-ink-soft hover:bg-mist"
               >
                 {question.cancelLabel || 'Go back'}
               </button>
               <button
                 type="button"
                 onClick={() => answer(true)}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold text-white ${
-                  question.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-slate-900 hover:bg-slate-800'
+                className={`rounded px-4 py-2 text-sm font-semibold text-white ${
+                  question.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-pine hover:bg-pine-dark'
                 }`}
               >
                 {question.confirmLabel || 'Confirm'}

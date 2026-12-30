@@ -23,7 +23,7 @@ const ShiftReport: React.FC<{ report: any }> = ({ report: { shift, totals, moves
   const isClosed = shift.status === 'CLOSED';
   return (
     <div className="space-y-5 text-sm">
-      <dl className="space-y-1.5 text-slate-600">
+      <dl className="space-y-1.5 text-ink-soft">
         {[
           ['Cash at the start', shift.openingCash],
           ['Cash received', cash?.received || 0],
@@ -34,7 +34,7 @@ const ShiftReport: React.FC<{ report: any }> = ({ report: { shift, totals, moves
             <dd className="tabular-nums">{birr(amount as number)}</dd>
           </div>
         ))}
-        <div className="flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2 font-bold text-slate-900">
+        <div className="flex items-baseline justify-between gap-3 border-t border-line pt-2 font-semibold text-ink">
           <dt>Cash that should be in the drawer</dt>
           <dd className="shrink-0 text-lg tabular-nums">{birr(isClosed ? shift.expectedCash : expectedCash)}</dd>
         </div>
@@ -52,7 +52,7 @@ const ShiftReport: React.FC<{ report: any }> = ({ report: { shift, totals, moves
         )}
       </dl>
       {shift.notes && (
-        <p className="rounded-lg bg-slate-50 p-3 text-slate-700">
+        <p className="rounded bg-mist p-3 text-ink-soft">
           <span className="font-semibold">Note: </span>
           {shift.notes}
         </p>
@@ -60,16 +60,16 @@ const ShiftReport: React.FC<{ report: any }> = ({ report: { shift, totals, moves
 
       {totals.length > 0 && (
         <section>
-          <h3 className="mb-2 font-bold text-slate-900">By payment method</h3>
+          <h3 className="mb-2 font-semibold text-ink">By payment method</h3>
           <table className="w-full text-left">
-            <thead className="border-b border-slate-200 text-xs text-slate-500">
+            <thead className="border-b border-line text-[13px] text-moss">
               <tr>
                 <th className="py-2 pr-2 font-semibold">Method</th>
                 <th className="px-2 py-2 text-right font-semibold">Received</th>
                 <th className="py-2 pl-2 text-right font-semibold">Given back</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-900">
+            <tbody className="divide-y divide-line text-ink">
               {totals.map((row: any) => (
                 <tr key={row.method}>
                   <td className="py-2 pr-2">{readable(row.method)}</td>
@@ -83,23 +83,23 @@ const ShiftReport: React.FC<{ report: any }> = ({ report: { shift, totals, moves
       )}
 
       <section>
-        <h3 className="mb-2 font-bold text-slate-900">Payments in this shift</h3>
+        <h3 className="mb-2 font-semibold text-ink">Payments in this shift</h3>
         {moves.length === 0 ? (
-          <p className="rounded-lg bg-slate-50 p-4 text-center text-slate-500">No payments yet. They appear here by themselves.</p>
+          <p className="rounded bg-mist p-4 text-center text-moss">No payments yet. They appear here by themselves.</p>
         ) : (
-          <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          <ul className="divide-y divide-line rounded-md border border-line">
             {moves.map((move: any, index: number) => (
               <li key={index} className="flex items-start justify-between gap-3 px-4 py-2.5">
                 <span className="min-w-0">
-                  <span className="block font-medium text-slate-900">
+                  <span className="block font-medium text-ink">
                     {move.kind === 'RESTAURANT' ? `Restaurant order ${move.reference}` : `${move.guestName || 'Guest'}, ${move.reference}`}
                   </span>
-                  <span className="text-xs text-slate-500">
+                  <span className="text-[13px] text-moss">
                     {formatDateTime(move.at)}, {move.kind === 'REFUND' ? 'refund, ' : ''}
                     {readable(move.method).toLowerCase()}
                   </span>
                 </span>
-                <span className={`shrink-0 font-semibold tabular-nums ${move.amount < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                <span className={`shrink-0 font-semibold tabular-nums ${move.amount < 0 ? 'text-rose-700' : 'text-ink'}`}>
                   {birr(move.amount)}
                 </span>
               </li>
@@ -183,13 +183,13 @@ export const PmsCashierPage: React.FC = () => {
         <LoadingRows label="Loading your shift" />
       ) : (
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+          <section className="rounded-md border border-line bg-white p-5 sm:p-6">
             {mine ? (
               <>
                 <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-slate-900">Your shift is open</h2>
-                    <p className="text-sm text-slate-500">Since {formatDateTime(mine.shift.openedAt)}</p>
+                    <h2 className="text-lg font-semibold text-ink">Your shift is open</h2>
+                    <p className="text-sm text-moss">Since {formatDateTime(mine.shift.openedAt)}</p>
                   </div>
                   <Button onClick={() => startClosing(mine.shift)}>Count and close</Button>
                 </div>
@@ -204,8 +204,8 @@ export const PmsCashierPage: React.FC = () => {
                 className="space-y-4"
               >
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Start your shift</h2>
-                  <p className="text-sm text-slate-500">
+                  <h2 className="text-lg font-semibold text-ink">Start your shift</h2>
+                  <p className="text-sm text-moss">
                     From now on, the payments and refunds you record are counted for you.
                   </p>
                 </div>
@@ -227,28 +227,28 @@ export const PmsCashierPage: React.FC = () => {
             )}
           </section>
 
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-            <h2 className="border-b border-slate-100 px-5 py-4 font-bold text-slate-900">{seesAll ? 'Shifts of all staff' : 'Your shifts'}</h2>
+          <section className="overflow-hidden rounded-md border border-line bg-white">
+            <h2 className="border-b border-line px-5 py-4 font-semibold text-ink">{seesAll ? 'Shifts of all staff' : 'Your shifts'}</h2>
             {list.shifts.length === 0 ? (
               <EmptyState icon={Wallet} title="No shifts yet" text="Finished shifts are kept here with their count." />
             ) : (
               <>
-                <ul className="divide-y divide-slate-100">
+                <ul className="divide-y divide-line">
                   {list.shifts.map((shift: any) => (
                     <li key={shift._id}>
                       <button
                         type="button"
                         onClick={() => showShift(shift._id)}
-                        className="flex w-full items-start justify-between gap-3 px-5 py-3 text-left hover:bg-slate-50"
+                        className="flex w-full items-start justify-between gap-3 px-5 py-3 text-left hover:bg-mist"
                       >
                         <span className="min-w-0">
-                          <span className="block font-semibold text-slate-900">{shift.staffName}</span>
-                          <span className="text-xs text-slate-500">
+                          <span className="block font-semibold text-ink">{shift.staffName}</span>
+                          <span className="text-[13px] text-moss">
                             {formatDateTime(shift.openedAt)} {shift.closedAt ? `to ${formatDateTime(shift.closedAt)}` : 'until now'}
                           </span>
                         </span>
                         <span
-                          className={`shrink-0 text-sm font-semibold ${shift.status === 'OPEN' ? 'text-slate-600' : differenceColor(shift.difference)}`}
+                          className={`shrink-0 text-sm font-semibold ${shift.status === 'OPEN' ? 'text-ink-soft' : differenceColor(shift.difference)}`}
                         >
                           {shift.status === 'OPEN' ? 'Open' : describeDifference(shift.difference)}
                         </span>
@@ -297,7 +297,7 @@ export const PmsCashierPage: React.FC = () => {
             />
           </Field>
           {mismatch && (
-            <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               {mismatch}
             </p>
           )}
@@ -327,10 +327,10 @@ export const PmsCashierPage: React.FC = () => {
                 Print
               </Button>
             </div>
-            <div className="print-area space-y-5 rounded-xl border border-slate-200 bg-white p-5">
+            <div className="print-area space-y-5 rounded-md border border-line bg-white p-5">
               <div>
-                <h2 className="font-serif text-xl font-bold text-slate-900">Shift of {opened.shift.staffName}</h2>
-                <p className="text-sm text-slate-500">
+                <h2 className="font-display text-xl text-ink">Shift of {opened.shift.staffName}</h2>
+                <p className="text-sm text-moss">
                   {formatDateTime(opened.shift.openedAt)}{' '}
                   {opened.shift.closedAt ? `to ${formatDateTime(opened.shift.closedAt)}, closed by ${opened.shift.closedByName}` : 'until now, still open'}
                 </p>

@@ -8,11 +8,12 @@ import { errorMessage } from '../../lib/errors';
 import { guestName, readable } from '../../lib/labels';
 import api from '../../api/client';
 
+/** The narrowest a day may get; on wide screens the days share the room there is */
 const DAY_WIDTH = 64;
 const BAR: Record<string, string> = {
-  CHECKED_IN: 'bg-blue-600 text-white',
-  CONFIRMED: 'bg-amber-200 text-amber-950',
-  PENDING: 'bg-slate-200 text-slate-800'
+  CHECKED_IN: 'bg-lamp text-ink',
+  CONFIRMED: 'bg-sky-200 text-sky-950',
+  PENDING: 'border border-dashed border-moss bg-white text-ink'
 };
 const LEGEND = [
   { status: 'CHECKED_IN', label: 'In house' },
@@ -47,7 +48,8 @@ export const PmsTapeChartPage: React.FC = () => {
     const from = (Date.parse(toDay(booking.checkInDate)) - Date.parse(chart.startDate)) / 86_400_000 + 0.5;
     const to = from + nightsBetween(toDay(booking.checkInDate), toDay(booking.checkOutDate));
     const left = Math.max(0, from);
-    return { left: left * DAY_WIDTH + 2, width: (Math.min(chart.days, to) - left) * DAY_WIDTH - 4 };
+    const percent = (value: number) => (value / chart.days) * 100;
+    return { left: `calc(${percent(left)}% + 2px)`, width: `calc(${percent(Math.min(chart.days, to) - left)}% - 4px)` };
   };
 
   return (
@@ -78,15 +80,15 @@ export const PmsTapeChartPage: React.FC = () => {
       </PageHeader>
 
       {chart?.unassignedReservations.length > 0 && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-          <h2 className="text-sm font-bold text-amber-950">These bookings have no room yet</h2>
+        <section className="rounded-md border border-amber-200 bg-amber-50 p-4">
+          <h2 className="text-[15px] font-semibold text-amber-950">These bookings have no room yet</h2>
           <ul className="mt-2 flex flex-wrap gap-2">
             {chart.unassignedReservations.map((booking: any) => (
               <li key={booking._id}>
                 <button
                   type="button"
                   onClick={() => openBooking(booking)}
-                  className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-left text-xs text-amber-950 hover:border-amber-500"
+                  className="rounded border border-amber-300 bg-white px-3 py-1.5 text-left text-xs text-amber-950 hover:border-amber-500"
                 >
                   <span className="font-semibold">{guestName(booking.guest)}</span>, {booking.roomType?.name},{' '}
                   {formatShortDay(booking.checkInDate)} to {formatShortDay(booking.checkOutDate)}
@@ -97,7 +99,7 @@ export const PmsTapeChartPage: React.FC = () => {
         </section>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-md border border-line bg-white">
         {error ? (
           <ErrorState message={error} onRetry={load} />
         ) : !chart ? (
@@ -108,40 +110,38 @@ export const PmsTapeChartPage: React.FC = () => {
           <>
             <div className="max-h-[70vh] overflow-auto">
               <div style={{ minWidth: `calc(7rem + ${chart.days * DAY_WIDTH}px)` }}>
-                <div className="sticky top-0 z-20 flex border-b border-slate-200 bg-slate-50">
-                  <div className="sticky left-0 z-10 w-28 shrink-0 border-r border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
+                <div className="sticky top-0 z-20 flex border-b border-line bg-mist">
+                  <div className="sticky left-0 z-10 w-28 shrink-0 border-r border-line bg-mist px-3 py-2 text-[13px] font-semibold text-moss">
                     Room
                   </div>
                   {chart.dateHeaders.map((day: any) => (
                     <div
                       key={day.dateStr}
-                      style={{ width: DAY_WIDTH }}
-                      className={`shrink-0 py-1.5 text-center ${
-                        day.isToday ? 'bg-slate-900 text-white' : day.isWeekend ? 'bg-slate-100 text-slate-700' : 'text-slate-700'
+                      className={`min-w-0 flex-1 basis-0 py-1.5 text-center ${
+                        day.isToday ? 'bg-pine text-white' : day.isWeekend ? 'bg-mist text-ink-soft' : 'text-ink-soft'
                       }`}
                     >
-                      <span className="block text-[11px] opacity-70">{day.dayName}</span>
-                      <span className="block text-sm font-bold tabular-nums">{day.dayNum}</span>
-                      <span className="block text-[11px] opacity-70">{day.monthName}</span>
+                      <span className="block text-xs opacity-70">{day.dayName}</span>
+                      <span className="block text-sm font-semibold tabular-nums">{day.dayNum}</span>
+                      <span className="block text-xs opacity-70">{day.monthName}</span>
                     </div>
                   ))}
                 </div>
 
                 {chart.rooms.map((room: any) => (
-                  <div key={room._id} className="flex border-b border-slate-100 last:border-b-0">
-                    <div className="sticky left-0 z-10 w-28 shrink-0 border-r border-slate-200 bg-white px-3 py-1.5">
-                      <span className="block text-sm font-bold text-slate-900">{room.roomNumber}</span>
-                      <span className="block truncate text-[11px] text-slate-500" title={room.roomType?.name}>
+                  <div key={room._id} className="flex border-b border-line last:border-b-0">
+                    <div className="sticky left-0 z-10 w-28 shrink-0 border-r border-line bg-white px-3 py-1.5">
+                      <span className="block text-sm font-semibold tabular-nums text-ink">{room.roomNumber}</span>
+                      <span className="block truncate text-xs text-moss" title={room.roomType?.name}>
                         {['MAINTENANCE', 'OUT_OF_SERVICE'].includes(room.status) ? readable(room.status) : room.roomType?.name}
                       </span>
                     </div>
-                    <div className="relative flex" style={{ width: chart.days * DAY_WIDTH }}>
+                    <div className="relative flex min-w-0 flex-1">
                       {chart.dateHeaders.map((day: any) => (
                         <div
                           key={day.dateStr}
-                          style={{ width: DAY_WIDTH }}
-                          className={`shrink-0 border-r border-slate-100 ${
-                            day.isToday ? 'bg-gold-50' : day.isWeekend ? 'bg-slate-50' : ''
+                          className={`min-w-0 flex-1 basis-0 border-r border-line ${
+                            day.isToday ? 'bg-mist' : day.isWeekend ? 'bg-mist/50' : ''
                           }`}
                         />
                       ))}
@@ -152,7 +152,7 @@ export const PmsTapeChartPage: React.FC = () => {
                           onClick={() => openBooking(booking)}
                           style={place(booking)}
                           title={`${guestName(booking.guest)}, ${formatShortDay(booking.checkInDate)} to ${formatShortDay(booking.checkOutDate)}, ${readable(booking.status)}`}
-                          className={`absolute inset-y-1.5 truncate rounded-md px-2 text-left text-xs font-semibold hover:brightness-95 ${
+                          className={`absolute inset-y-1.5 truncate rounded px-2 text-left text-[13px] font-semibold hover:brightness-95 ${
                             BAR[booking.status] || BAR.PENDING
                           }`}
                         >
@@ -164,7 +164,7 @@ export const PmsTapeChartPage: React.FC = () => {
                 ))}
               </div>
             </div>
-            <ul className="flex flex-wrap gap-4 border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+            <ul className="flex flex-wrap gap-4 border-t border-line px-4 py-3 text-[13px] text-ink-soft">
               {LEGEND.map((item) => (
                 <li key={item.status} className="flex items-center gap-1.5">
                   <span className={`h-3 w-5 rounded ${BAR[item.status]}`} />

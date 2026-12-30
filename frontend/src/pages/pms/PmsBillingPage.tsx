@@ -26,7 +26,7 @@ type Action = 'charge' | 'payment' | 'discount' | 'refund' | null;
 
 /** Subtotal, taxes, payments and what is left, for the bill and the invoice. */
 const Totals: React.FC<{ bill: any }> = ({ bill }) => (
-  <dl className="space-y-1.5 text-sm text-slate-600">
+  <dl className="space-y-1.5 text-sm text-ink-soft">
     {[
       ['Subtotal', bill.subtotal],
       ['VAT', bill.taxTotal],
@@ -40,7 +40,7 @@ const Totals: React.FC<{ bill: any }> = ({ bill }) => (
           <dd className="tabular-nums">{birr(value as number)}</dd>
         </div>
       ))}
-    <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
+    <div className="flex justify-between border-t border-line pt-2 font-semibold text-ink">
       <dt>Total</dt>
       <dd className="tabular-nums">{birr(bill.grandTotal)}</dd>
     </div>
@@ -48,7 +48,7 @@ const Totals: React.FC<{ bill: any }> = ({ bill }) => (
       <dt>Paid</dt>
       <dd className="tabular-nums">{birr(bill.paidTotal)}</dd>
     </div>
-    <div className="flex items-baseline justify-between border-t border-slate-200 pt-2 font-bold text-slate-900">
+    <div className="flex items-baseline justify-between border-t border-line pt-2 font-semibold text-ink">
       <dt>{bill.balance < 0 ? 'To give back to the guest' : 'Left to pay'}</dt>
       <dd className="text-lg tabular-nums">{birr(Math.abs(bill.balance || 0))}</dd>
     </div>
@@ -64,43 +64,43 @@ const Invoice: React.FC<{ invoice: any | null; onClose: () => void }> = ({ invoi
             Print
           </Button>
         </div>
-        <div className="print-area space-y-6 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-900 sm:p-8">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
+        <div className="print-area space-y-6 rounded-md border border-line bg-white p-5 text-sm text-ink sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
             <div>
-              <h2 className="font-serif text-2xl font-bold">{invoice.hotel?.hotelName}</h2>
-              <p className="mt-1 text-xs text-slate-600">{invoice.hotel?.legalName}</p>
-              <p className="text-xs text-slate-600">
+              <h2 className="font-display text-2xl ">{invoice.hotel?.hotelName}</h2>
+              <p className="mt-1 text-[13px] text-ink-soft">{invoice.hotel?.legalName}</p>
+              <p className="text-[13px] text-ink-soft">
                 {[invoice.hotel?.address?.street, invoice.hotel?.address?.city].filter(Boolean).join(', ')}
               </p>
-              <p className="text-xs text-slate-600">{invoice.hotel?.contact?.phone}</p>
-              <p className="text-xs text-slate-600">TIN: 0048192841, VAT Reg: ET-9920194</p>
+              <p className="text-[13px] text-ink-soft">{invoice.hotel?.contact?.phone}</p>
+              <p className="text-[13px] text-ink-soft">TIN: 0048192841, VAT Reg: ET-9920194</p>
             </div>
             <div className="sm:text-right">
-              <p className="text-xs text-slate-500">Tax invoice</p>
-              <p className="text-lg font-bold">{invoice.invoiceNumber}</p>
-              <p className="text-xs text-slate-600">{formatDay(invoice.invoiceDate)}</p>
+              <p className="text-[13px] text-moss">Tax invoice</p>
+              <p className="text-lg font-semibold">{invoice.invoiceNumber}</p>
+              <p className="text-[13px] text-ink-soft">{formatDay(invoice.invoiceDate)}</p>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <p className="text-xs text-slate-500">Guest</p>
+              <p className="text-[13px] text-moss">Guest</p>
               <p className="font-semibold">{guestName(invoice.guest)}</p>
-              {!invoice.guest?.email?.endsWith('@hotel.guest') && <p className="text-slate-600">{invoice.guest?.email}</p>}
-              <p className="text-slate-600">{invoice.guest?.phone}</p>
+              {!invoice.guest?.email?.endsWith('@hotel.guest') && <p className="text-ink-soft">{invoice.guest?.email}</p>}
+              <p className="text-ink-soft">{invoice.guest?.phone}</p>
             </div>
             <div className="sm:text-right">
-              <p className="text-xs text-slate-500">Stay</p>
+              <p className="text-[13px] text-moss">Stay</p>
               <p className="font-semibold">{invoice.room ? `Room ${invoice.room.roomNumber}` : invoice.reservation?.roomType?.name}</p>
-              <p className="text-slate-600">
+              <p className="text-ink-soft">
                 {formatShortDay(invoice.reservation?.checkInDate)} to {formatDay(invoice.reservation?.checkOutDate)}
               </p>
-              <p className="text-slate-600">Booking #{invoice.reservation?.bookingNumber}</p>
+              <p className="text-ink-soft">Booking #{invoice.reservation?.bookingNumber}</p>
             </div>
           </div>
 
           <table className="w-full text-left">
-            <thead className="border-b border-slate-300 text-xs text-slate-500">
+            <thead className="border-b border-edge text-[13px] text-moss">
               <tr>
                 <th className="py-2 pr-2 font-semibold">Description</th>
                 <th className="px-2 py-2 text-right font-semibold">Qty</th>
@@ -108,7 +108,7 @@ const Invoice: React.FC<{ invoice: any | null; onClose: () => void }> = ({ invoi
                 <th className="py-2 pl-2 text-right font-semibold">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line">
               {invoice.items?.map((item: any, index: number) => (
                 <tr key={item._id || index}>
                   <td className="py-2 pr-2">{item.description}</td>
@@ -275,7 +275,7 @@ export const PmsBillingPage: React.FC = () => {
             ]}
           />
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-moss" />
             <input
               type="search"
               aria-label="Search bills"
@@ -285,7 +285,7 @@ export const PmsBillingPage: React.FC = () => {
               className={`${inputClass} pl-9`}
             />
           </div>
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-hidden rounded-md border border-line bg-white">
             {listError ? (
               <ErrorState message={listError} onRetry={loadList} />
             ) : !list ? (
@@ -294,17 +294,17 @@ export const PmsBillingPage: React.FC = () => {
               <EmptyState icon={Receipt} title="No bills found" text="Try another filter or search." />
             ) : (
               <>
-                <ul className="divide-y divide-slate-100 lg:max-h-[65vh] lg:overflow-y-auto">
+                <ul className="divide-y divide-line lg:max-h-[65vh] lg:overflow-y-auto">
                   {list.folios.map((folio: any) => (
                     <li key={folio._id}>
                       <button
                         type="button"
                         aria-current={openId === folio._id}
                         onClick={() => setOpenId(folio._id)}
-                        className={`block w-full px-4 py-3 text-left ${openId === folio._id ? 'bg-gold-50' : 'hover:bg-slate-50'}`}
+                        className={`block w-full px-4 py-3 text-left ${openId === folio._id ? 'bg-lamp/15' : 'hover:bg-mist'}`}
                       >
                         <span className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900">{guestName(folio.guest)}</span>
+                          <span className="truncate text-sm font-semibold text-ink">{guestName(folio.guest)}</span>
                           <span className={`shrink-0 text-sm font-semibold tabular-nums ${folio.balance > 0 ? 'text-rose-700' : folio.balance < 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
                             {folio.balance > 0
                               ? birr(folio.balance)
@@ -315,7 +315,7 @@ export const PmsBillingPage: React.FC = () => {
                                   : 'Paid'}
                           </span>
                         </span>
-                        <span className="block text-xs text-slate-500">
+                        <span className="block text-[13px] text-moss">
                           {folio.room ? `Room ${folio.room.roomNumber}` : 'No room'}, #{folio.reservation?.bookingNumber},{' '}
                           {readable(folio.reservation?.status)}
                         </span>
@@ -329,7 +329,7 @@ export const PmsBillingPage: React.FC = () => {
           </div>
         </div>
 
-        <div className={`rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-7 xl:col-span-8 ${openId ? '' : 'hidden lg:block'}`}>
+        <div className={`rounded-md border border-line bg-white lg:col-span-7 xl:col-span-8 ${openId ? '' : 'hidden lg:block'}`}>
           {!openId ? (
             <EmptyState icon={Receipt} title="Choose a bill" text="Its charges and payments appear here." />
           ) : billError ? (
@@ -337,18 +337,18 @@ export const PmsBillingPage: React.FC = () => {
           ) : !bill ? (
             <LoadingRows label="Loading the bill" />
           ) : (
-            <div className="space-y-6 p-4 sm:p-6">
-              <button type="button" onClick={() => setOpenId('')} className="text-sm font-semibold text-gold-dark lg:hidden">
+            <div className="flex flex-col gap-6 p-4 sm:p-6">
+              <button type="button" onClick={() => setOpenId('')} className="-my-2 self-start py-2 text-sm font-semibold text-pine lg:hidden">
                 Back to all bills
               </button>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900">{guestName(bill.guest)}</h2>
-                  <p className="text-sm text-slate-500">
+                  <h2 className="text-xl font-semibold text-ink">{guestName(bill.guest)}</h2>
+                  <p className="text-sm text-moss">
                     {bill.room && `Room ${bill.room.roomNumber}, `}
                     {formatShortDay(bill.reservation?.checkInDate)} to {formatDay(bill.reservation?.checkOutDate)}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[13px] text-moss">
                     Bill {bill.folioNumber}, booking #{bill.reservation?.bookingNumber}
                   </p>
                 </div>
@@ -367,7 +367,7 @@ export const PmsBillingPage: React.FC = () => {
                     Invoice
                   </Button>
                   {bill.status !== 'CLOSED' && bill.balance > 0 && (
-                    <Button small variant="success" icon={CreditCard} onClick={() => openForm('payment')}>
+                    <Button small icon={CreditCard} onClick={() => openForm('payment')}>
                       Take payment
                     </Button>
                   )}
@@ -375,19 +375,19 @@ export const PmsBillingPage: React.FC = () => {
               </div>
 
               <section>
-                <h3 className="mb-2 text-sm font-bold text-slate-900">Charges</h3>
-                {bill.items.length === 0 && <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Nothing is charged.</p>}
-                <ul className={`divide-y divide-slate-100 rounded-xl border-slate-200 ${bill.items.length > 0 ? 'border' : ''}`}>
+                <h3 className="mb-2 text-[15px] font-semibold text-ink">Charges</h3>
+                {bill.items.length === 0 && <p className="rounded-md bg-mist px-4 py-3 text-sm text-moss">Nothing is charged.</p>}
+                <ul className={`divide-y divide-line rounded-md border-line ${bill.items.length > 0 ? 'border' : ''}`}>
                   {bill.items.map((item: any, index: number) => (
                     <li key={item._id || index} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
                       <span className="min-w-0">
-                        <span className="block font-medium text-slate-900">{item.description}</span>
-                        <span className="text-xs text-slate-500">
+                        <span className="block font-medium text-ink">{item.description}</span>
+                        <span className="text-[13px] text-moss">
                           {formatDateTime(item.date)}, {readable(item.category)}
                           {item.quantity > 1 && `, ${item.quantity} x ${birr(item.unitPrice)}`}
                         </span>
                       </span>
-                      <span className="shrink-0 font-semibold tabular-nums text-slate-900">{birr(item.subtotal)}</span>
+                      <span className="shrink-0 font-semibold tabular-nums text-ink">{birr(item.subtotal)}</span>
                     </li>
                   ))}
                 </ul>
@@ -395,22 +395,22 @@ export const PmsBillingPage: React.FC = () => {
 
               {bill.payments?.length > 0 && (
                 <section>
-                  <h3 className="mb-2 text-sm font-bold text-slate-900">Payments</h3>
-                  <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  <h3 className="mb-2 text-[15px] font-semibold text-ink">Payments</h3>
+                  <ul className="divide-y divide-line rounded-md border border-line">
                     {bill.payments.map((payment: any) => (
                       <li key={payment._id} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
                         <span className="min-w-0">
-                          <span className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
+                          <span className="flex flex-wrap items-center gap-2 font-medium text-ink">
                             {readable(payment.paymentMethod)}
                             {payment.status !== 'PAID' && <StatusBadge status={payment.status} />}
                           </span>
-                          <span className="break-all text-xs text-slate-500">
+                          <span className="break-all text-[13px] text-moss">
                             {formatDateTime(payment.paidAt || payment.createdAt)}, {payment.transactionId}
                             {payment.notes && `, ${payment.notes}`}
                           </span>
                         </span>
                         <span className="flex shrink-0 flex-col items-end gap-1.5">
-                          <span className={`font-semibold tabular-nums ${['PAID', 'REFUNDED'].includes(payment.status) ? 'text-emerald-700' : 'text-slate-500'}`}>
+                          <span className={`font-semibold tabular-nums ${['PAID', 'REFUNDED'].includes(payment.status) ? 'text-emerald-700' : 'text-moss'}`}>
                             {birr(payment.amount)}
                           </span>
                           {payment.status === 'PAID' && leftOf(payment) > 0 && (dueBack > 0 || mayRefundAll) && (
@@ -424,8 +424,8 @@ export const PmsBillingPage: React.FC = () => {
                     {refunds.map((refund) => (
                       <li key={refund._id} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
                         <span className="min-w-0">
-                          <span className="block font-medium text-slate-900">Refund, {readable(refund.method).toLowerCase()}</span>
-                          <span className="break-words text-xs text-slate-500">
+                          <span className="block font-medium text-ink">Refund, {readable(refund.method).toLowerCase()}</span>
+                          <span className="break-words text-[13px] text-moss">
                             {formatDateTime(refund.refundedAt)}
                             {refund.processedBy && `, ${refund.processedBy.name}`}, {refund.reason}
                             {refund.reference && `, ${refund.reference}`}
@@ -438,7 +438,7 @@ export const PmsBillingPage: React.FC = () => {
                 </section>
               )}
 
-              <div className="rounded-xl bg-slate-50 p-4">
+              <div className="rounded-md bg-mist p-4">
                 <Totals bill={bill} />
               </div>
             </div>

@@ -105,7 +105,7 @@ export const PmsRoomsPage: React.FC = () => {
         />
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-md border border-line bg-white">
         {error ? (
           <ErrorState message={error} onRetry={load} />
         ) : !rooms ? (
@@ -113,25 +113,25 @@ export const PmsRoomsPage: React.FC = () => {
         ) : shown.length === 0 ? (
           <EmptyState icon={BedDouble} title="No rooms match" text="Choose another status or floor." />
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {shown.map((room) => (
               <li key={room._id} className="flex items-center gap-4 px-4 py-3">
-                <span className="w-12 shrink-0 text-lg font-bold tabular-nums text-slate-900">{room.roomNumber}</span>
+                <span className="w-12 shrink-0 text-lg font-semibold tabular-nums text-ink">{room.roomNumber}</span>
                 <div className="min-w-0 flex-1 md:grid md:grid-cols-4 md:items-center md:gap-4">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">{room.roomType?.name}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="truncate text-sm font-semibold text-ink">{room.roomType?.name}</p>
+                    <p className="text-[13px] text-moss">
                       Floor {room.floor}, {room.roomType?.bedType}
                     </p>
                   </div>
-                  <p className="text-sm text-slate-700">{birr(room.roomType?.basePrice)} a night</p>
+                  <p className="text-sm text-ink-soft">{birr(room.roomType?.basePrice)} a night</p>
                   <div className="mt-1 md:mt-0">
                     <StatusBadge status={room.status} />
                     {room.status === 'OCCUPIED' && room.cleanStatus === 'DIRTY' && (
-                      <span className="ml-2 text-xs text-orange-700">Needs cleaning</span>
+                      <span className="ml-2 text-[13px] text-orange-700">Needs cleaning</span>
                     )}
                   </div>
-                  <p className="truncate text-sm text-slate-600">
+                  <p className="truncate text-sm text-ink-soft">
                     {room.status === 'OCCUPIED' && room.currentStay?.guest ? guestName(room.currentStay.guest) : room.notes}
                   </p>
                 </div>

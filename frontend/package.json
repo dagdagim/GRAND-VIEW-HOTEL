@@ -11,8 +11,6 @@
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^6.0.1",
-    "@fontsource-variable/inter": "^6.0.1",
-    "@fontsource-variable/playfair-display": "^6.0.1",
     "@fontsource/marcellus": "^6.0.0",
     "axios": "^1.8.1",
     "clsx": "^2.1.1",

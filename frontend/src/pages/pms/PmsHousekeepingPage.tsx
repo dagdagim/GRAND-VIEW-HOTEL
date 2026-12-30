@@ -127,18 +127,18 @@ export const PmsHousekeepingPage: React.FC = () => {
       />
 
       {newRequests.length > 0 && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-          <h2 className="text-sm font-bold text-amber-950">New requests from guests</h2>
+        <section className="rounded-md border border-amber-200 bg-amber-50 p-4">
+          <h2 className="text-[15px] font-semibold text-amber-950">New requests from guests</h2>
           <ul className="mt-2 space-y-1.5">
             {newRequests.map((request: any) => (
               <li key={request._id} className="text-sm text-amber-950">
                 <span className="font-semibold">Room {request.roomNumber}:</span> {request.item}
                 {request.specialInstructions && `. ${request.specialInstructions}`}
-                <span className="ml-1.5 text-xs text-amber-800">{formatDateTime(request.createdAt)}</span>
+                <span className="ml-1.5 text-[13px] text-amber-800">{formatDateTime(request.createdAt)}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-amber-900">Reception sends these to a housekeeper from the front desk.</p>
+          <p className="mt-2 text-[13px] text-amber-900">Reception sends these to a housekeeper from the front desk.</p>
         </section>
       )}
 
@@ -147,7 +147,7 @@ export const PmsHousekeepingPage: React.FC = () => {
       ) : !data ? (
         <LoadingCards label="Loading the cleaning list" />
       ) : data.tasks.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white">
+        <div className="rounded-md border border-line bg-white">
           <EmptyState
             icon={Sparkles}
             title={stage === 'ALL' ? 'Everything is clean' : 'Nothing at this stage'}
@@ -159,33 +159,33 @@ export const PmsHousekeepingPage: React.FC = () => {
           {data.tasks.map((task: any) => {
             const next = NEXT[task.stage];
             return (
-              <article key={task._id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <article key={task._id} className="flex flex-col rounded-md border border-line bg-white p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-xl font-bold text-slate-900">Room {task.room?.roomNumber}</h3>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="text-xl font-semibold text-ink">Room {task.room?.roomNumber}</h3>
+                    <p className="text-[13px] text-moss">
                       {readable(task.taskType)}, floor {task.room?.floor}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <StatusBadge status={task.stage} />
                     {['HIGH', 'URGENT'].includes(task.priority) && next && (
-                      <span className="text-xs font-semibold text-rose-700">{readable(task.priority)} priority</span>
+                      <span className="text-[13px] font-semibold text-rose-700">{readable(task.priority)} priority</span>
                     )}
                   </div>
                 </div>
 
                 <div className="flex-1 py-3 text-sm">
-                  {task.notes && <p className="mb-2 text-slate-700">{task.notes}</p>}
-                  <p className="text-xs text-slate-500">
+                  {task.notes && <p className="mb-2 text-ink-soft">{task.notes}</p>}
+                  <p className="text-[13px] text-moss">
                     {task.stage === 'READY' ? `Finished ${formatDateTime(task.completedAt)}` : `Added ${formatDateTime(task.createdAt)}`}
                   </p>
                 </div>
 
                 {next ? (
-                  <div className="space-y-2 border-t border-slate-100 pt-3">
-                    <label className="flex items-center gap-2 text-sm text-slate-600">
-                      <User className="h-4 w-4 shrink-0 text-slate-400" />
+                  <div className="space-y-2 border-t border-line pt-3">
+                    <label className="flex items-center gap-2 text-sm text-ink-soft">
+                      <User className="h-4 w-4 shrink-0 text-moss" />
                       <span className="sr-only">Housekeeper for Room {task.room?.roomNumber}</span>
                       <select
                         value={task.assignedStaff?._id || ''}
@@ -213,7 +213,6 @@ export const PmsHousekeepingPage: React.FC = () => {
                     </label>
                     <Button
                       className="w-full"
-                      variant={next.stage === 'READY' ? 'success' : 'primary'}
                       busy={busyId === task._id}
                       onClick={() => update(task, { stage: next.stage })}
                     >
@@ -222,7 +221,7 @@ export const PmsHousekeepingPage: React.FC = () => {
                   </div>
                 ) : (
                   task.assignedStaff && (
-                    <p className="border-t border-slate-100 pt-3 text-sm text-slate-600">Cleaned by {task.assignedStaff.name}</p>
+                    <p className="border-t border-line pt-3 text-sm text-ink-soft">Cleaned by {task.assignedStaff.name}</p>
                   )
                 )}
               </article>
@@ -277,7 +276,7 @@ export const PmsHousekeepingPage: React.FC = () => {
             <textarea rows={3} {...field('notes')} />
           </Field>
           {form?.taskType !== 'TURNDOWN' && (
-            <p className="text-xs text-slate-500">The room cannot be given to a new guest until this task is finished.</p>
+            <p className="text-[13px] text-moss">The room cannot be given to a new guest until this task is finished.</p>
           )}
           <FormActions onCancel={() => setForm(null)} submitLabel="Add task" busy={busyId === 'new'} />
         </form>

@@ -83,36 +83,36 @@ export const CheckInModal: React.FC<Props> = ({ reservationId, onClose, onDone }
         <LoadingRows rows={3} />
       ) : (
         <form onSubmit={submit} className="space-y-4">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-slate-50 p-4 text-sm">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md bg-mist p-4 text-sm">
             <div>
-              <dt className="text-xs text-slate-500">Booked room type</dt>
-              <dd className="font-semibold text-slate-900">{reservation.roomType?.name}</dd>
+              <dt className="text-[13px] text-moss">Booked room type</dt>
+              <dd className="font-semibold text-ink">{reservation.roomType?.name}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Guests</dt>
-              <dd className="font-semibold text-slate-900">
+              <dt className="text-[13px] text-moss">Guests</dt>
+              <dd className="font-semibold text-ink">
                 {reservation.adults} adult{reservation.adults === 1 ? '' : 's'}
                 {reservation.children > 0 && `, ${reservation.children} child${reservation.children === 1 ? '' : 'ren'}`}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Leaves</dt>
-              <dd className="font-semibold text-slate-900">{formatDay(reservation.checkOutDate)}</dd>
+              <dt className="text-[13px] text-moss">Leaves</dt>
+              <dd className="font-semibold text-ink">{formatDay(reservation.checkOutDate)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Still to pay</dt>
-              <dd className="font-semibold text-slate-900">{birr(reservation.pricing?.balance)}</dd>
+              <dt className="text-[13px] text-moss">Still to pay</dt>
+              <dd className="font-semibold text-ink">{birr(reservation.pricing?.balance)}</dd>
             </div>
             {reservation.specialRequests && (
               <div className="col-span-2">
-                <dt className="text-xs text-slate-500">Guest's request</dt>
-                <dd className="text-slate-900">{reservation.specialRequests}</dd>
+                <dt className="text-[13px] text-moss">Guest's request</dt>
+                <dd className="text-ink">{reservation.specialRequests}</dd>
               </div>
             )}
           </dl>
 
           {assigned && !isReady(assigned) && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               Room {assigned.roomNumber} was planned for this guest but is not ready ({readable(assigned.status)}). Choose
               another room, or wait until it is ready.
             </p>
@@ -150,7 +150,7 @@ export const CheckInModal: React.FC<Props> = ({ reservationId, onClose, onDone }
             />
           </Field>
 
-          <FormActions onCancel={onClose} submitLabel="Check in" busy={busy} disabled={!roomId} variant="success" />
+          <FormActions onCancel={onClose} submitLabel="Check in" busy={busy} disabled={!roomId} />
         </form>
       )}
     </Modal>

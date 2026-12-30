@@ -121,7 +121,7 @@ export const WalkInModal: React.FC<Props> = ({ isOpen, rooms, initialRoomId, onC
           </Field>
         </div>
 
-        <fieldset className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+        <fieldset className="grid grid-cols-1 gap-3 border-t border-line pt-4 sm:grid-cols-2">
           <legend className="sr-only">Guest</legend>
           <Field label="First name" required>
             <input required value={form.firstName} onChange={set('firstName')} className={inputClass} />
@@ -150,10 +150,10 @@ export const WalkInModal: React.FC<Props> = ({ isOpen, rooms, initialRoomId, onC
           </Field>
         </fieldset>
 
-        <div className="space-y-3 rounded-xl bg-slate-50 p-4">
+        <div className="space-y-3 rounded-md bg-mist p-4">
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="text-slate-600">Total with VAT and service charge</span>
-            <span className="text-lg font-bold text-slate-900">{roomType && rates ? birr(total) : '—'}</span>
+            <span className="text-ink-soft">Total with VAT and service charge</span>
+            <span className="text-lg font-semibold text-ink">{roomType && rates ? birr(total) : '—'}</span>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Paid now (ETB)" hint="Leave empty to pay at check-out">
@@ -180,7 +180,7 @@ export const WalkInModal: React.FC<Props> = ({ isOpen, rooms, initialRoomId, onC
           </div>
         </div>
 
-        <FormActions onCancel={onClose} submitLabel="Book and check in" busy={busy} variant="success" />
+        <FormActions onCancel={onClose} submitLabel="Book and check in" busy={busy} />
       </form>
     </Modal>
   );

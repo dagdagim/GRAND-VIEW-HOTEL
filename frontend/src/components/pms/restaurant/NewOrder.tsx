@@ -102,7 +102,7 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
       <div className="min-w-0 space-y-3 lg:col-span-7 xl:col-span-8">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-moss" />
           <input
             type="search"
             aria-label="Search the menu"
@@ -127,17 +127,17 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
                 key={item._id}
                 type="button"
                 onClick={() => change(item._id, 1)}
-                className={`flex items-start justify-between gap-3 rounded-xl border bg-white p-3.5 text-left transition-colors hover:border-slate-400 ${
-                  cart[item._id] ? 'border-slate-900' : 'border-slate-200'
+                className={`flex items-start justify-between gap-3 rounded-md border bg-white p-3.5 text-left transition-colors hover:border-moss ${
+                  cart[item._id] ? 'border-pine' : 'border-line'
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold leading-snug text-slate-900">{item.name}</span>
-                  <span className="mt-0.5 block text-sm tabular-nums text-slate-600">{birr(item.price)}</span>
+                  <span className="block text-sm font-semibold leading-snug text-ink">{item.name}</span>
+                  <span className="mt-0.5 block text-sm tabular-nums text-ink-soft">{birr(item.price)}</span>
                 </span>
                 <span
-                  className={`flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-bold ${
-                    cart[item._id] ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                  className={`flex h-7 min-w-[1.75rem] shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold ${
+                    cart[item._id] ? 'bg-pine text-white' : 'bg-mist text-ink-soft'
                   }`}
                 >
                   {cart[item._id] || <Plus className="h-4 w-4" />}
@@ -151,12 +151,12 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
       <form
         id="new-order"
         onSubmit={place}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5 lg:sticky lg:top-20 lg:col-span-5 xl:col-span-4"
+        className="space-y-4 rounded-md border border-line bg-white p-4 sm:p-5 lg:sticky lg:top-20 lg:col-span-5 xl:col-span-4"
       >
         <div className="flex items-center justify-between">
-          <h2 className="font-bold text-slate-900">Order</h2>
+          <h2 className="font-semibold text-ink">Order</h2>
           {lines.length > 0 && (
-            <button type="button" onClick={() => setCart({})} className="text-xs font-semibold text-rose-700 hover:underline">
+            <button type="button" onClick={() => setCart({})} className="text-[13px] font-semibold text-rose-700 hover:underline">
               Clear
             </button>
           )}
@@ -177,12 +177,12 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
           </Field>
         )}
         {type !== 'ROOM_SERVICE' && (
-          <label className="flex items-center gap-2.5 text-sm text-slate-700">
+          <label className="flex items-center gap-2.5 text-sm text-ink-soft">
             <input
               type="checkbox"
               checked={chargeToRoom}
               onChange={(event) => setChargeToRoom(event.target.checked)}
-              className="h-4 w-4 accent-slate-900"
+              className="h-4 w-4 accent-pine"
             />
             Put it on a room bill
           </label>
@@ -201,19 +201,19 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
         )}
 
         {lines.length === 0 ? (
-          <p className="rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">Tap dishes on the menu to add them.</p>
+          <p className="rounded bg-mist px-4 py-6 text-center text-sm text-moss">Tap dishes on the menu to add them.</p>
         ) : (
           <>
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line">
               {lines.map((line) => (
                 <li key={line._id} className="flex items-center justify-between gap-3 py-2">
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-slate-900">{line.name}</span>
-                    <span className="text-xs tabular-nums text-slate-500">{birr(line.price * line.quantity)}</span>
+                    <span className="block truncate text-sm font-medium text-ink">{line.name}</span>
+                    <span className="text-xs tabular-nums text-moss">{birr(line.price * line.quantity)}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
                     <Button small variant="secondary" className="!px-2" icon={Minus} aria-label={`One less ${line.name}`} onClick={() => change(line._id, -1)} />
-                    <span className="w-7 text-center text-sm font-bold tabular-nums">{line.quantity}</span>
+                    <span className="w-7 text-center text-sm font-semibold tabular-nums">{line.quantity}</span>
                     <Button small variant="secondary" className="!px-2" icon={Plus} aria-label={`One more ${line.name}`} onClick={() => change(line._id, 1)} />
                   </span>
                 </li>
@@ -222,7 +222,7 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
             <Field label="Note for the kitchen">
               <input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="No onions" className={inputClass} />
             </Field>
-            <dl className="space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
+            <dl className="space-y-1 border-t border-line pt-3 text-sm text-ink-soft">
               {[
                 ['Subtotal', subtotal],
                 ['VAT', tax],
@@ -233,7 +233,7 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
                   <dd className="tabular-nums">{birr(amount as number)}</dd>
                 </div>
               ))}
-              <div className="flex items-baseline justify-between pt-1 font-bold text-slate-900">
+              <div className="flex items-baseline justify-between pt-1 font-semibold text-ink">
                 <dt>Total</dt>
                 <dd className="text-lg tabular-nums">{birr(subtotal + tax + serviceCharge)}</dd>
               </div>
@@ -241,16 +241,16 @@ export const NewOrder: React.FC<{ onPlaced: () => void }> = ({ onPlaced }) => {
           </>
         )}
 
-        <Button type="submit" variant="success" busy={busy} disabled={lines.length === 0} className="w-full">
+        <Button type="submit" busy={busy} disabled={lines.length === 0} className="w-full">
           Send to kitchen
         </Button>
-        {!toRoomBill && <p className="text-center text-xs text-slate-500">The guest pays when the food is served.</p>}
+        {!toRoomBill && <p className="text-center text-[13px] text-moss">The guest pays when the food is served.</p>}
       </form>
 
       {lines.length > 0 && (
         <a
           href="#new-order"
-          className="fixed inset-x-4 bottom-4 z-30 flex items-center justify-between rounded-xl bg-slate-900 px-5 py-3.5 text-sm font-semibold text-white shadow-xl lg:hidden"
+          className="fixed inset-x-4 bottom-4 z-30 flex items-center justify-between rounded-md bg-pine px-5 py-3.5 text-sm font-semibold text-white shadow-xl lg:hidden"
         >
           <span>
             {lines.reduce((total, line) => total + line.quantity, 0)} in the order

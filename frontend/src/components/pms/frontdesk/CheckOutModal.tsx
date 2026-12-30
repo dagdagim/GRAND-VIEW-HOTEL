@@ -152,13 +152,13 @@ export const CheckOutModal: React.FC<Props> = ({ stayId, onClose, onDone }) => {
       ) : chapa ? (
         <div className="space-y-5 text-center">
           <div>
-            <p className="text-sm text-slate-600">Waiting for the guest to pay</p>
-            <p className="text-3xl font-bold text-slate-900">{birr(chapa.amount)}</p>
+            <p className="text-sm text-ink-soft">Waiting for the guest to pay</p>
+            <p className="text-3xl font-semibold text-ink">{birr(chapa.amount)}</p>
           </div>
-          <div className="mx-auto w-fit rounded-xl border border-slate-200 p-4">
+          <div className="mx-auto w-fit rounded-md border border-line p-4">
             <QRCodeSVG value={chapa.checkoutUrl} size={190} level="M" />
           </div>
-          <p className="mx-auto max-w-sm text-sm text-slate-600">
+          <p className="mx-auto max-w-sm text-sm text-ink-soft">
             The guest scans this code with their phone and pays with Telebirr, CBE Birr or a card. This window finishes the
             check-out by itself once Chapa confirms the payment.
           </p>
@@ -167,7 +167,7 @@ export const CheckOutModal: React.FC<Props> = ({ stayId, onClose, onDone }) => {
               href={chapa.checkoutUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded border border-edge px-4 text-sm font-semibold text-ink-soft hover:bg-mist"
             >
               <ExternalLink className="h-4 w-4" />
               Pay on this device
@@ -192,23 +192,23 @@ export const CheckOutModal: React.FC<Props> = ({ stayId, onClose, onDone }) => {
           }}
           className="space-y-4"
         >
-          <div className="rounded-xl border border-slate-200">
-            <ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto px-4">
+          <div className="rounded-md border border-line">
+            <ul className="max-h-48 divide-y divide-line overflow-y-auto px-4">
               {(folio?.items || []).map((item: any, index: number) => (
                 <li key={item._id || index} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-                  <span className="text-slate-800">
+                  <span className="text-ink">
                     {item.description}
                     {item.quantity > 1 && (
-                      <span className="block text-xs text-slate-500">
+                      <span className="block text-[13px] text-moss">
                         {item.quantity} x {birr(item.unitPrice)}
                       </span>
                     )}
                   </span>
-                  <span className="shrink-0 font-medium tabular-nums text-slate-900">{birr(item.subtotal)}</span>
+                  <span className="shrink-0 font-medium tabular-nums text-ink">{birr(item.subtotal)}</span>
                 </li>
               ))}
             </ul>
-            <dl className="space-y-1.5 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            <dl className="space-y-1.5 border-t border-line bg-mist px-4 py-3 text-sm text-ink-soft">
               {[
                 ['Subtotal', folio?.subtotal],
                 ['VAT', folio?.taxTotal],
@@ -223,7 +223,7 @@ export const CheckOutModal: React.FC<Props> = ({ stayId, onClose, onDone }) => {
                     <dd className="tabular-nums">{birr(value as number)}</dd>
                   </div>
                 ))}
-              <div className="flex items-baseline justify-between border-t border-slate-200 pt-2 font-bold text-slate-900">
+              <div className="flex items-baseline justify-between border-t border-line pt-2 font-semibold text-ink">
                 <dt>{balance < 0 ? 'To give back to the guest' : 'Left to pay'}</dt>
                 <dd className="text-lg tabular-nums">{birr(Math.abs(balance))}</dd>
               </div>
@@ -231,7 +231,7 @@ export const CheckOutModal: React.FC<Props> = ({ stayId, onClose, onDone }) => {
           </div>
 
           {summary.openOrdersCount > 0 && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               {summary.openOrdersCount} food order{summary.openOrdersCount === 1 ? ' has' : 's have'} not been served yet. Ask
               the restaurant before you check the guest out.
             </p>

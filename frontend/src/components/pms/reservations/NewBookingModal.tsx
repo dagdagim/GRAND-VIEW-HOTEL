@@ -127,22 +127,22 @@ export const NewBookingModal: React.FC<{ isOpen: boolean; onClose: () => void; o
         </div>
 
         <fieldset>
-          <legend className="mb-1 text-xs font-semibold text-slate-700">
+          <legend className="mb-1 text-[13px] font-semibold text-ink-soft">
             Room type <span className="text-rose-600">*</span>
           </legend>
           {problem ? (
-            <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+            <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-800">
               {problem}
             </p>
           ) : !types ? (
-            <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">Looking for free rooms…</p>
+            <p className="rounded bg-mist p-3 text-sm text-moss">Looking for free rooms…</p>
           ) : (
-            <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-300">
+            <div className="max-h-64 divide-y divide-line overflow-y-auto rounded border border-edge">
               {types.map((option) => (
                 <label
                   key={option._id}
                   className={`relative flex items-center gap-3 px-3 py-2.5 text-sm ${
-                    option.free === 0 ? 'text-slate-400' : 'cursor-pointer hover:bg-slate-50 has-[:checked]:bg-gold-50'
+                    option.free === 0 ? 'text-moss' : 'cursor-pointer hover:bg-mist has-[:checked]:bg-lamp/15'
                   }`}
                 >
                   <input
@@ -152,17 +152,17 @@ export const NewBookingModal: React.FC<{ isOpen: boolean; onClose: () => void; o
                     disabled={option.free === 0}
                     checked={form.roomTypeId === option._id}
                     onChange={() => setForm({ ...form, roomTypeId: option._id, roomId: '' })}
-                    className="h-4 w-4 shrink-0 accent-slate-900"
+                    className="h-4 w-4 shrink-0 accent-pine"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className={`block font-semibold ${option.free ? 'text-slate-900' : ''}`}>{option.name}</span>
-                    <span className={`text-xs ${option.free ? 'text-slate-500' : ''}`}>
+                    <span className={`block font-semibold ${option.free ? 'text-ink' : ''}`}>{option.name}</span>
+                    <span className={`text-xs ${option.free ? 'text-moss' : ''}`}>
                       {option.free === 0 ? 'Fully booked' : `${option.free} free`}, up to {option.maxAdults} adult
                       {option.maxAdults === 1 ? '' : 's'}
                     </span>
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className={`block font-semibold tabular-nums ${option.free ? 'text-slate-900' : ''}`}>{birr(option.total)}</span>
+                    <span className={`block font-semibold tabular-nums ${option.free ? 'text-ink' : ''}`}>{birr(option.total)}</span>
                     <span className="text-xs">{birr(option.basePrice)} a night before tax</span>
                   </span>
                 </label>
@@ -190,7 +190,7 @@ export const NewBookingModal: React.FC<{ isOpen: boolean; onClose: () => void; o
           </Field>
         </div>
 
-        <fieldset className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+        <fieldset className="grid grid-cols-1 gap-3 border-t border-line pt-4 sm:grid-cols-2">
           <legend className="sr-only">Guest</legend>
           <Field label="First name" required>
             <input required {...field('firstName')} />
@@ -209,10 +209,10 @@ export const NewBookingModal: React.FC<{ isOpen: boolean; onClose: () => void; o
           </Field>
         </fieldset>
 
-        <div className="space-y-3 rounded-xl bg-slate-50 p-4">
+        <div className="space-y-3 rounded-md bg-mist p-4">
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="text-slate-600">Total with VAT and service charge</span>
-            <span className="shrink-0 text-lg font-bold tabular-nums text-slate-900">{type ? birr(type.total) : '—'}</span>
+            <span className="text-ink-soft">Total with VAT and service charge</span>
+            <span className="shrink-0 text-lg font-semibold tabular-nums text-ink">{type ? birr(type.total) : '—'}</span>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Deposit received (ETB)" hint="Leave empty if nothing was paid yet">
@@ -229,7 +229,7 @@ export const NewBookingModal: React.FC<{ isOpen: boolean; onClose: () => void; o
             </Field>
           </div>
           {type && (
-            <p className="text-xs text-slate-500">
+            <p className="text-[13px] text-moss">
               {formatDay(checkInDate)} to {formatDay(checkOutDate)}. The room is held as soon as you save.
             </p>
           )}

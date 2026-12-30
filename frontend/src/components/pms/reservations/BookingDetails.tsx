@@ -15,8 +15,8 @@ import api from '../../../api/client';
 
 const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div>
-    <dt className="text-xs text-slate-500">{label}</dt>
-    <dd className="text-sm font-semibold text-slate-900">{children}</dd>
+    <dt className="text-[13px] text-moss">{label}</dt>
+    <dd className="text-sm font-semibold text-ink">{children}</dd>
   </div>
 );
 
@@ -126,7 +126,7 @@ export const BookingDetails: React.FC<{ id: string | null; onClose: () => void; 
               <StatusBadge status={booking.status} />
               <StatusBadge status={booking.source} />
               {!['CANCELLED', 'NO_SHOW'].includes(booking.status) && (
-                <span className="self-center text-xs text-slate-500">Payment: {readable(booking.paymentStatus)}</span>
+                <span className="self-center text-[13px] text-moss">Payment: {readable(booking.paymentStatus)}</span>
               )}
             </div>
 
@@ -152,24 +152,24 @@ export const BookingDetails: React.FC<{ id: string | null; onClose: () => void; 
             </dl>
 
             {booking.specialRequests && (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 <span className="font-semibold">Guest's request: </span>
                 {booking.specialRequests}
               </p>
             )}
             {['CANCELLED', 'NO_SHOW'].includes(booking.status) && (
-              <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+              <p className="rounded bg-mist p-3 text-sm text-ink-soft">
                 {booking.status === 'NO_SHOW' ? 'Marked as a no-show' : 'Cancelled'} {formatDateTime(booking.cancelledAt)}. Reason: {booking.cancellationReason || 'not given'}
               </p>
             )}
 
-            <dl className="space-y-1.5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+            <dl className="space-y-1.5 rounded-md bg-mist p-4 text-sm text-ink-soft">
               {[
                 ['Total', booking.pricing?.total],
                 ['Paid', booking.pricing?.paidAmount],
                 [booking.pricing?.balance < 0 ? 'To give back to the guest' : 'Left to pay', Math.abs(booking.pricing?.balance || 0)]
               ].map(([label, amount]) => (
-                <div key={label} className="flex justify-between last:border-t last:border-slate-200 last:pt-2 last:font-bold last:text-slate-900">
+                <div key={label} className="flex justify-between last:border-t last:border-line last:pt-2 last:font-semibold last:text-ink">
                   <dt>{label}</dt>
                   <dd className="tabular-nums">{birr(amount as number)}</dd>
                 </div>
@@ -216,12 +216,12 @@ export const BookingDetails: React.FC<{ id: string | null; onClose: () => void; 
                   event.preventDefault();
                   send(ending, { reason, waiveFee }, 'The booking could not be closed.');
                 }}
-                className="space-y-3 rounded-xl border border-rose-200 p-4"
+                className="space-y-3 rounded-md border border-rose-200 p-4"
               >
-                <h4 className="font-semibold text-slate-900">
+                <h4 className="font-semibold text-ink">
                   {ending === 'cancel' ? 'Cancel this booking?' : 'Mark this guest as a no-show?'}
                 </h4>
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-ink-soft">
                   {ending === 'cancel' && terms.cancel.total === 0
                     ? `Cancelling is free${terms.noShow.total > 0 ? ` until ${formatDateTime(terms.freeUntil)}` : ''}.`
                     : fee.total > 0
@@ -232,18 +232,18 @@ export const BookingDetails: React.FC<{ id: string | null; onClose: () => void; 
                   The room becomes free for other guests. This cannot be undone.
                 </p>
                 {fee.total > 0 && hasRole('HOTEL_MANAGER') && (
-                  <label className="relative flex items-center gap-2 text-sm text-slate-800">
+                  <label className="relative flex items-center gap-2 text-sm text-ink">
                     <input
                       type="checkbox"
                       checked={waiveFee}
                       onChange={(event) => setWaiveFee(event.target.checked)}
-                      className="h-4 w-4 accent-slate-900"
+                      className="h-4 w-4 accent-pine"
                     />
                     Do not charge the fee this time
                   </label>
                 )}
                 {(charged > 0 || paid > 0) && (
-                  <p className="rounded-lg bg-slate-50 p-3 text-sm font-semibold text-slate-900">
+                  <p className="rounded bg-mist p-3 text-sm font-semibold text-ink">
                     {paid > charged
                       ? `${birr(paid - charged)} of the ${birr(paid)} paid goes back to the guest. You refund it from the bill.`
                       : paid === charged
@@ -273,17 +273,17 @@ export const BookingDetails: React.FC<{ id: string | null; onClose: () => void; 
             )}
 
             {mayEdit && !isOpen && booking.status === 'CHECKED_IN' && (
-              <div className="flex justify-end border-t border-slate-100 pt-4">
+              <div className="flex justify-end border-t border-line pt-4">
                 <Button variant="secondary" onClick={() => setChanging(true)}>
                   Extend or shorten
                 </Button>
               </div>
             )}
             {isOpen && mayEdit && !rooms && !ending && (
-              <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-4">
+              <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-4">
                 <div className="flex flex-wrap gap-2">
                   {dueNow && (
-                    <Button variant="success" onClick={() => navigate(`/pms/front-desk?checkin=${booking._id}`)}>
+                    <Button onClick={() => navigate(`/pms/front-desk?checkin=${booking._id}`)}>
                       Check in
                     </Button>
                   )}

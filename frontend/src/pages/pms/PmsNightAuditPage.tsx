@@ -15,12 +15,12 @@ import api from '../../api/client';
 
 const Rows: React.FC<{ title: string; rows: [string, React.ReactNode][] }> = ({ title, rows }) => (
   <section>
-    <h3 className="mb-2 text-sm font-bold text-slate-900">{title}</h3>
-    <dl className="divide-y divide-slate-100 text-sm">
+    <h3 className="mb-2 text-[15px] font-semibold text-ink">{title}</h3>
+    <dl className="divide-y divide-line text-sm">
       {rows.map(([label, value]) => (
         <div key={label} className="flex justify-between gap-3 py-1.5">
-          <dt className="text-slate-600">{label}</dt>
-          <dd className="shrink-0 text-right font-semibold tabular-nums text-slate-900">{value}</dd>
+          <dt className="text-ink-soft">{label}</dt>
+          <dd className="shrink-0 text-right font-semibold tabular-nums text-ink">{value}</dd>
         </div>
       ))}
     </dl>
@@ -132,10 +132,10 @@ export const PmsNightAuditPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
           <div className="space-y-5 xl:col-span-2">
-            <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
-              <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
-                <h2 className="text-lg font-bold text-slate-900">{formatDay(next.day)}</h2>
-                <p className="text-sm text-slate-500">
+            <section className="rounded-md border border-line bg-white">
+              <div className="border-b border-line px-5 py-4 sm:px-6">
+                <h2 className="text-lg font-semibold text-ink">{formatDay(next.day)}</h2>
+                <p className="text-sm text-moss">
                   {!next.isOver
                     ? 'This day is still going on. You can close it after midnight.'
                     : toSolve > 0
@@ -146,12 +146,12 @@ export const PmsNightAuditPage: React.FC = () => {
                 </p>
               </div>
 
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-line">
                 {next.missing.map((booking: any) => (
                   <li key={booking._id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div className="min-w-0 text-sm">
-                      <p className="font-semibold text-slate-900">{guestName(booking.guest)} {next.isOver ? 'did not arrive' : 'has not arrived yet'}</p>
-                      <p className="text-xs text-slate-500">
+                      <p className="font-semibold text-ink">{guestName(booking.guest)} {next.isOver ? 'did not arrive' : 'has not arrived yet'}</p>
+                      <p className="text-[13px] text-moss">
                         Due {formatShortDay(booking.checkInDate)}, {booking.roomType?.name}
                         {booking.assignedRoom && `, Room ${booking.assignedRoom.roomNumber}`}, {booking.guest?.phone}
                       </p>
@@ -164,10 +164,10 @@ export const PmsNightAuditPage: React.FC = () => {
                 {next.overdue.map((stay: any) => (
                   <li key={stay._id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div className="min-w-0 text-sm">
-                      <p className="font-semibold text-slate-900">
+                      <p className="font-semibold text-ink">
                         {guestName(stay.guest)} is still in Room {stay.room?.roomNumber}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-[13px] text-moss">
                         Should have left {formatShortDay(stay.scheduledCheckOut)}, {stay.guest?.phone}
                       </p>
                     </div>
@@ -193,7 +193,7 @@ export const PmsNightAuditPage: React.FC = () => {
                   </li>
                 ))}
                 {next.unpaidOnline > 0 && (
-                  <li className="px-5 py-3 text-sm text-slate-600 sm:px-6">
+                  <li className="px-5 py-3 text-sm text-ink-soft sm:px-6">
                     {next.unpaidOnline} online booking{next.unpaidOnline === 1 ? ' was' : 's were'} never paid and will be cancelled when you
                     close the day.
                   </li>
@@ -201,7 +201,7 @@ export const PmsNightAuditPage: React.FC = () => {
               </ul>
 
               {next.isOver && (
-                <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 sm:flex-row sm:items-end sm:px-6">
+                <div className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:flex-row sm:items-end sm:px-6">
                   <Field label="Note for the next team" className="flex-1">
                     <input value={notes} onChange={(event) => setNotes(event.target.value)} className={inputClass} />
                   </Field>
@@ -212,23 +212,23 @@ export const PmsNightAuditPage: React.FC = () => {
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-              <h2 className="mb-4 font-bold text-slate-900">Figures {next.isOver ? 'of this day' : 'so far'}</h2>
+            <section className="rounded-md border border-line bg-white p-5 sm:p-6">
+              <h2 className="mb-4 font-semibold text-ink">Figures {next.isOver ? 'of this day' : 'so far'}</h2>
               <DayFigures figures={next.figures} />
             </section>
           </div>
 
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-            <h2 className="border-b border-slate-100 px-5 py-4 font-bold text-slate-900">Closed days</h2>
+          <section className="overflow-hidden rounded-md border border-line bg-white">
+            <h2 className="border-b border-line px-5 py-4 font-semibold text-ink">Closed days</h2>
             {data.closed.length === 0 ? (
               <EmptyState icon={MoonStar} title="No closed days yet" text="Every day you close is kept here with its figures." />
             ) : (
-              <ul className="max-h-[70vh] divide-y divide-slate-100 overflow-y-auto">
+              <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto">
                 {data.closed.map((audit: any) => (
                   <li key={audit._id}>
-                    <button type="button" onClick={() => setOpened(audit)} className="block w-full px-5 py-3 text-left hover:bg-slate-50">
-                      <span className="block font-semibold text-slate-900">{formatDay(audit.day)}</span>
-                      <span className="text-xs text-slate-500">
+                    <button type="button" onClick={() => setOpened(audit)} className="block w-full px-5 py-3 text-left hover:bg-mist">
+                      <span className="block font-semibold text-ink">{formatDay(audit.day)}</span>
+                      <span className="text-[13px] text-moss">
                         {audit.figures.roomsSold} rooms sold, closed by {audit.closedByName}
                       </span>
                     </button>
@@ -250,13 +250,13 @@ export const PmsNightAuditPage: React.FC = () => {
                 Print
               </Button>
             </div>
-            <div className="print-area space-y-6 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="print-area space-y-6 rounded-md border border-line bg-white p-5 sm:p-6">
               <div>
-                <h2 className="font-serif text-xl font-bold text-slate-900">Night audit, {formatDay(opened.day)}</h2>
-                <p className="text-sm text-slate-500">
+                <h2 className="font-display text-xl text-ink">Night audit, {formatDay(opened.day)}</h2>
+                <p className="text-sm text-moss">
                   Closed {formatDateTime(opened.closedAt)} by {opened.closedByName}
                 </p>
-                {opened.notes && <p className="mt-2 text-sm text-slate-700">Note: {opened.notes}</p>}
+                {opened.notes && <p className="mt-2 text-sm text-ink-soft">Note: {opened.notes}</p>}
               </div>
               <DayFigures figures={opened.figures} />
             </div>

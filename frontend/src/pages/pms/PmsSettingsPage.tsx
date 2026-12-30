@@ -119,7 +119,7 @@ export const PmsSettingsPage: React.FC = () => {
   const changed = values && FIELDS.some((field) => values[field.path] !== saved[field.path]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="max-w-4xl space-y-5">
       <PageHeader title="Hotel settings" />
       {error ? (
         <ErrorState message={error} onRetry={load} />
@@ -130,11 +130,11 @@ export const PmsSettingsPage: React.FC = () => {
           {SECTIONS.map((section) => (
             <section
               key={section.title}
-              className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:grid-cols-3 md:gap-8 md:p-6"
+              className="grid gap-4 rounded-md border border-line bg-white p-5 md:grid-cols-3 md:gap-8 md:p-6"
             >
               <div>
-                <h2 className="font-bold text-slate-900">{section.title}</h2>
-                <p className="mt-1 text-sm text-slate-500">{section.text}</p>
+                <h2 className="font-semibold text-ink">{section.title}</h2>
+                <p className="mt-1 text-sm text-moss">{section.text}</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 md:col-span-2">
                 {section.fields.map((field) => {
@@ -168,8 +168,8 @@ export const PmsSettingsPage: React.FC = () => {
               </div>
             </section>
           ))}
-          <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:mx-0 sm:rounded-2xl sm:border">
-            {changed && <span className="mr-auto text-sm text-slate-600">You have unsaved changes</span>}
+          <div className="sticky -bottom-5 -mx-4 flex lg:-bottom-6 items-center justify-end gap-3 border-t border-line bg-white px-4 py-3 sm:mx-0 sm:rounded-md sm:border">
+            {changed && <span className="mr-auto text-sm text-ink-soft">You have unsaved changes</span>}
             <Button variant="secondary" disabled={!changed || busy} onClick={() => setValues(saved)}>
               Undo changes
             </Button>

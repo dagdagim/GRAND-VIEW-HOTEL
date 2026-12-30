@@ -42,11 +42,11 @@ export const OrderCard: React.FC<Props> = ({ order, now, busy, onStatus, onPay, 
             : null;
 
   return (
-    <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+    <article className="flex flex-col rounded-md border border-line bg-white p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-lg font-bold text-slate-900">{placeOf(order)}</h3>
-          <p className="truncate text-xs text-slate-500">
+          <h3 className="text-lg font-semibold text-ink">{placeOf(order)}</h3>
+          <p className="truncate text-[13px] text-moss">
             {order.guest && `${guestName(order.guest)}, `}
             {formatDateTime(order.createdAt)}
           </p>
@@ -55,19 +55,19 @@ export const OrderCard: React.FC<Props> = ({ order, now, busy, onStatus, onPay, 
       </div>
 
       <div className="flex-1 py-3">
-        <ul className="space-y-1 text-sm text-slate-800">
+        <ul className="space-y-1 text-sm text-ink">
           {order.items.map((item: any, index: number) => (
             <li key={item._id || index} className="flex gap-2">
-              <span className="w-6 shrink-0 text-right font-bold tabular-nums">{item.quantity}</span>
+              <span className="w-6 shrink-0 text-right font-semibold tabular-nums">{item.quantity}</span>
               <span>
                 {item.name}
-                {item.specialInstructions && <span className="block text-xs text-rose-700">{item.specialInstructions}</span>}
+                {item.specialInstructions && <span className="block text-[13px] text-rose-700">{item.specialInstructions}</span>}
               </span>
             </li>
           ))}
         </ul>
-        {order.notes && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">{order.notes}</p>}
-        <p className="mt-3 flex items-center justify-between text-xs text-slate-500">
+        {order.notes && <p className="mt-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-950">{order.notes}</p>}
+        <p className="mt-3 flex items-center justify-between text-[13px] text-moss">
           <span>
             {birr(order.total)}
             {order.chargedToRoom && ', on the room bill'}
@@ -78,8 +78,8 @@ export const OrderCard: React.FC<Props> = ({ order, now, busy, onStatus, onPay, 
           <button
             type="button"
             onClick={onTime}
-            className={`mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
-              minutesLeft < 0 ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-700'
+            className={`mt-2 inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold ${
+              minutesLeft < 0 ? 'bg-rose-50 text-rose-700' : 'bg-mist text-ink-soft'
             } hover:brightness-95`}
           >
             <Clock className="h-3.5 w-3.5" />
@@ -90,8 +90,8 @@ export const OrderCard: React.FC<Props> = ({ order, now, busy, onStatus, onPay, 
       </div>
 
       {next && (
-        <div className="space-y-2 border-t border-slate-100 pt-3">
-          <Button className="w-full" variant={next.run === onPay ? 'success' : 'primary'} busy={busy} onClick={next.run}>
+        <div className="space-y-2 border-t border-line pt-3">
+          <Button className="w-full" busy={busy} onClick={next.run}>
             {next.label}
           </Button>
           <div className="flex gap-2">

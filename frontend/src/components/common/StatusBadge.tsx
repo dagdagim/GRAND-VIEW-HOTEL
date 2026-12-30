@@ -1,65 +1,23 @@
 import React from 'react';
+import { readable } from '../../lib/labels';
 
-interface StatusBadgeProps {
-  status: string;
-  type?: 'room' | 'reservation' | 'payment' | 'source' | 'housekeeping' | 'maintenance' | 'order';
-  className?: string;
-}
+/** Which words share a colour. Lamp light means that somebody is in, as in the hotel drawing on the dashboard. */
+const LOOKS: [string, string[]][] = [
+  ['bg-lamp/25 text-lamp-ink', ['OCCUPIED', 'CHECKED_IN', 'SERVED']],
+  ['bg-sky-100 text-sky-900', ['RESERVED', 'CONFIRMED']],
+  ['bg-emerald-100/70 text-emerald-900', ['AVAILABLE', 'READY', 'CLEAN', 'INSPECTED', 'RESOLVED', 'CLOSED', 'SETTLED', 'PAID', 'COMPLETED', 'SUCCESS']],
+  ['bg-cyan-100/70 text-cyan-900', ['CLEANING', 'IN_PROGRESS', 'PREPARING']],
+  ['bg-orange-100/80 text-orange-900', ['DIRTY', 'PENDING', 'NEW', 'OPEN', 'PARTIAL']],
+  ['bg-violet-100/80 text-violet-900', ['MAINTENANCE', 'ASSIGNED']],
+  ['bg-rose-100/80 text-rose-900', ['OUT_OF_SERVICE', 'CANCELLED', 'NO_SHOW', 'UNPAID', 'URGENT', 'FAILED', 'CRITICAL', 'HIGH']]
+];
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, type = 'room', className = '' }) => {
-  const getBadgeStyle = () => {
-    const s = (status || '').toUpperCase();
-
-    // Room & Operational Statuses
-    if (s === 'AVAILABLE' || s === 'READY' || s === 'CLEAN' || s === 'RESOLVED' || s === 'CLOSED' || s === 'SETTLED' || s === 'PAID' || s === 'COMPLETED' || s === 'SUCCESS') {
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    }
-    if (s === 'OCCUPIED' || s === 'CHECKED_IN' || s === 'SERVED') {
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    }
-    if (s === 'RESERVED' || s === 'CONFIRMED' || s === 'INSPECTED' || s === 'PARTIAL' || s === 'PREPARING') {
-      return 'bg-amber-50 text-amber-700 border-amber-200';
-    }
-    if (s === 'CLEANING' || s === 'IN_PROGRESS') {
-      return 'bg-cyan-50 text-cyan-700 border-cyan-200';
-    }
-    if (s === 'DIRTY' || s === 'PENDING' || s === 'NEW') {
-      return 'bg-orange-50 text-orange-700 border-orange-200';
-    }
-    if (s === 'CHECKED_OUT') {
-      return 'bg-slate-100 text-slate-700 border-slate-200';
-    }
-    if (s === 'MAINTENANCE' || s === 'ASSIGNED') {
-      return 'bg-purple-50 text-purple-700 border-purple-200';
-    }
-    if (s === 'OUT_OF_SERVICE' || s === 'CANCELLED' || s === 'NO_SHOW' || s === 'UNPAID' || s === 'URGENT' || s === 'FAILED' || s === 'CRITICAL' || s === 'HIGH') {
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    }
-
-    // Booking Sources
-    if (s === 'WEBSITE') {
-      return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-    }
-    if (s === 'WALK_IN') {
-      return 'bg-teal-50 text-teal-700 border-teal-200';
-    }
-    if (s === 'CORPORATE') {
-      return 'bg-slate-100 text-slate-800 border-slate-300';
-    }
-
-    return 'bg-gray-100 text-gray-700 border-gray-200';
-  };
-
-  const formatText = (text: string) => {
-    return (text || 'Unknown').replace(/_/g, ' ');
-  };
-
+export const StatusBadge: React.FC<{ status: string; className?: string }> = ({ status, className = '' }) => {
+  const look = LOOKS.find(([, names]) => names.includes((status || '').toUpperCase()))?.[0] || 'bg-mist text-ink-soft';
   return (
-    <span
-      className={`inline-flex items-center transition-colors duration-300 whitespace-nowrap px-2 py-0.5 rounded text-[11px] font-semibold tracking-wide border uppercase ${getBadgeStyle()} ${className}`}
-    >
-      <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-75"></span>
-      {formatText(status)}
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold transition-colors duration-300 ${look} ${className}`}>
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" />
+      {readable(status) || 'Unknown'}
     </span>
   );
 };

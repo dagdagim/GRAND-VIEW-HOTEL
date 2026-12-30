@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Glide } from '../../lib/motion';
 
 export const inputClass =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-gold-dark focus:outline-none disabled:bg-slate-100 disabled:text-slate-500';
+  'w-full min-h-[40px] rounded border border-edge bg-white px-3 py-2 text-sm text-ink transition-colors placeholder:text-moss hover:border-moss focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine disabled:bg-mist disabled:text-moss disabled:hover:border-edge';
 
 /** A labelled form field. Pass one input, select or textarea as the child. */
 export const Field: React.FC<{
@@ -14,21 +14,20 @@ export const Field: React.FC<{
   children: React.ReactNode;
 }> = ({ label, hint, required, className = '', children }) => (
   <label className={`block ${className}`}>
-    <span className="mb-1 block text-xs font-semibold text-slate-700">
+    <span className="field-label mb-1.5 block text-[13px] font-semibold text-ink-soft">
       {label}
       {required && <span className="text-rose-600"> *</span>}
     </span>
     {children}
-    {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+    {hint && <span className="mt-1 block text-[13px] text-moss">{hint}</span>}
   </label>
 );
 
 const variants = {
-  primary: 'bg-slate-900 text-white hover:bg-slate-800',
-  secondary: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-  success: 'bg-emerald-700 text-white hover:bg-emerald-800',
+  primary: 'bg-pine text-white hover:bg-pine-dark',
+  secondary: 'border border-edge bg-white text-ink hover:border-moss hover:bg-mist',
   danger: 'border border-rose-200 bg-white text-rose-700 hover:bg-rose-50',
-  quiet: 'text-slate-600 hover:bg-slate-100'
+  quiet: 'text-ink-soft hover:bg-mist'
 };
 
 export const Button: React.FC<
@@ -42,8 +41,8 @@ export const Button: React.FC<
   <button
     type={type}
     disabled={disabled || busy}
-    className={`inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${
-      small ? 'min-h-[34px] px-3 py-1.5 text-xs' : 'min-h-[40px] px-4 py-2 text-sm'
+    className={`inline-flex items-center justify-center gap-1.5 rounded font-semibold transition duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${
+      small ? 'min-h-[40px] lg:min-h-[34px] px-3 py-1.5 text-xs' : 'min-h-[40px] px-4 py-2 text-sm'
     } ${variants[variant]} ${className}`}
     {...rest}
   >
@@ -58,13 +57,12 @@ export const FormActions: React.FC<{
   submitLabel: string;
   busy?: boolean;
   disabled?: boolean;
-  variant?: 'primary' | 'success';
-}> = ({ onCancel, submitLabel, busy, disabled, variant = 'primary' }) => (
-  <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+}> = ({ onCancel, submitLabel, busy, disabled }) => (
+  <div className="flex justify-end gap-2 border-t border-line pt-4">
     <Button variant="quiet" onClick={onCancel}>
       Cancel
     </Button>
-    <Button type="submit" variant={variant} busy={busy} disabled={disabled}>
+    <Button type="submit" busy={busy} disabled={disabled}>
       {submitLabel}
     </Button>
   </div>
@@ -77,8 +75,8 @@ export const PageHeader: React.FC<{ title: string; text?: string; children?: Rea
 }) => (
   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
     <div>
-      <h1 className="font-serif text-2xl font-bold text-slate-900">{title}</h1>
-      {text && <p className="mt-0.5 text-sm text-slate-500">{text}</p>}
+      <h1 className="text-[28px] leading-tight text-ink">{title}</h1>
+      {text && <p className="mt-1 text-sm text-moss">{text}</p>}
     </div>
     {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
   </div>
@@ -91,8 +89,8 @@ export const FilterTabs: React.FC<{
   onChange: (value: string) => void;
   options: { value: string; label: string; count?: number }[];
 }> = ({ label, value, onChange, options }) => (
-  <div role="group" aria-label={label} className="scrollbar-none relative -mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5">
-    <Glide on={value} className="rounded-lg bg-slate-900" />
+  <div role="group" aria-label={label} className="scrollbar-none relative -mx-1 flex gap-1 overflow-x-auto px-1 py-0.5">
+    <Glide on={value} className="rounded bg-pine" />
     {options.map((option) => (
       <button
         key={option.value}
@@ -100,14 +98,12 @@ export const FilterTabs: React.FC<{
         aria-pressed={value === option.value}
         data-on={value === option.value}
         onClick={() => onChange(option.value)}
-        className={`relative shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors duration-200 ${
-          value === option.value
-            ? 'border-transparent text-white'
-            : 'border-slate-200 text-slate-600 hover:border-slate-400'
+        className={`relative min-h-[40px] shrink-0 lg:min-h-[34px] whitespace-nowrap rounded px-3 py-1.5 text-[13px] font-semibold transition-colors duration-200 ${
+          value === option.value ? 'text-white' : 'text-ink-soft hover:bg-line/60'
         }`}
       >
         {option.label}
-        {option.count !== undefined && <span className="ml-1.5 opacity-60">{option.count}</span>}
+        {option.count !== undefined && <span className="ml-1.5 font-normal tabular-nums opacity-75">{option.count}</span>}
       </button>
     ))}
   </div>
@@ -120,7 +116,7 @@ export const Pager: React.FC<{ page: number; pages: number; total: number; onPag
   onPage
 }) =>
   pages > 1 ? (
-    <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
+    <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-moss">
       <span>
         Page {page} of {pages} ({total} in total)
       </span>

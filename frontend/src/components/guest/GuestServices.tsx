@@ -73,7 +73,7 @@ export const GuestServices: React.FC<{ onSent: () => void }> = ({ onSent }) => {
         }}
         className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
       >
-        <h2 className="font-serif text-lg font-bold text-stone-900">Something else</h2>
+        <h2 className="font-display text-lg text-stone-900">Something else</h2>
         <Field label="What do you need?">
           <input required maxLength={200} placeholder="An iron, a taxi at 8, a light is broken" value={text} onChange={(e) => setText(e.target.value)} className={inputClass} />
         </Field>

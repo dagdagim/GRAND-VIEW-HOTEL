@@ -85,7 +85,7 @@ export const PmsReservationsPage: React.FC = () => {
         />
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-moss" />
             <input
               type="search"
               aria-label="Search bookings"
@@ -114,7 +114,7 @@ export const PmsReservationsPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-md border border-line bg-white">
         {error ? (
           <ErrorState message={error} onRetry={load} />
         ) : !result ? (
@@ -124,19 +124,19 @@ export const PmsReservationsPage: React.FC = () => {
         ) : (
           <>
             {/* Cards on phones, a table on wider screens */}
-            <ul className="divide-y divide-slate-100 lg:hidden">
+            <ul className="divide-y divide-line lg:hidden">
               {bookings.map((booking) => (
                 <li key={booking._id}>
-                  <button type="button" onClick={() => open(booking._id)} className="block w-full px-4 py-3 text-left hover:bg-slate-50">
+                  <button type="button" onClick={() => open(booking._id)} className="block w-full px-4 py-3 text-left hover:bg-mist">
                     <span className="flex items-start justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{guestName(booking.guest)}</span>
+                      <span className="font-semibold text-ink">{guestName(booking.guest)}</span>
                       <StatusBadge status={booking.status} />
                     </span>
-                    <span className="mt-1 block text-xs text-slate-500">
+                    <span className="mt-1 block text-[13px] text-moss">
                       {formatShortDay(booking.checkInDate)} to {formatShortDay(booking.checkOutDate)},{' '}
                       {booking.assignedRoom ? `Room ${booking.assignedRoom.roomNumber}` : booking.roomType?.name}
                     </span>
-                    <span className="mt-0.5 block text-xs text-slate-500">
+                    <span className="mt-0.5 block text-[13px] text-moss">
                       #{booking.bookingNumber}, {birr(booking.pricing?.total)}
                     </span>
                   </button>
@@ -144,43 +144,43 @@ export const PmsReservationsPage: React.FC = () => {
               ))}
             </ul>
             <table className="hidden w-full text-left text-sm lg:table">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+              <thead className="border-b border-line bg-mist text-[13px] text-moss">
                 <tr>
                   {['Guest', 'Booking', 'Stay', 'Room', 'Total', 'Payment', 'Status'].map((heading) => (
-                    <th key={heading} className="px-4 py-3 font-semibold">
+                    <th key={heading} className={`px-4 py-3 font-semibold ${heading === 'Total' ? 'pr-8 text-right' : ''}`}>
                       {heading}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line">
                 {bookings.map((booking) => (
-                  <tr key={booking._id} onClick={() => open(booking._id)} className="cursor-pointer hover:bg-slate-50">
+                  <tr key={booking._id} onClick={() => open(booking._id)} className="cursor-pointer hover:bg-mist">
                     <td className="px-4 py-3">
-                      <button type="button" className="text-left font-semibold text-slate-900 hover:underline">
+                      <button type="button" className="text-left font-semibold text-ink hover:underline">
                         {guestName(booking.guest)}
                       </button>
-                      <span className="block text-xs text-slate-500">{booking.guest?.phone}</span>
+                      <span className="block text-[13px] text-moss">{booking.guest?.phone}</span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="block whitespace-nowrap text-slate-900">#{booking.bookingNumber}</span>
-                      <span className="text-xs text-slate-500">{readable(booking.source)}</span>
+                      <span className="block whitespace-nowrap text-ink">#{booking.bookingNumber}</span>
+                      <span className="text-[13px] text-moss">{readable(booking.source)}</span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
-                      <span className="block text-slate-900">
+                      <span className="block text-ink">
                         {formatShortDay(booking.checkInDate)} to {formatShortDay(booking.checkOutDate)}
                       </span>
-                      <span className="text-xs text-slate-500">
+                      <span className="text-[13px] text-moss">
                         {booking.nights} night{booking.nights === 1 ? '' : 's'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="block whitespace-nowrap text-slate-900">
+                      <span className="block whitespace-nowrap text-ink">
                         {booking.assignedRoom ? `Room ${booking.assignedRoom.roomNumber}` : 'Not chosen'}
                       </span>
-                      <span className="text-xs text-slate-500">{booking.roomType?.name}</span>
+                      <span className="text-[13px] text-moss">{booking.roomType?.name}</span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums text-slate-900">
+                    <td className="whitespace-nowrap py-3 pl-4 pr-8 text-right font-semibold tabular-nums text-ink">
                       {birr(booking.pricing?.total)}
                     </td>
                     <td className="px-4 py-3">

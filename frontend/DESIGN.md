@@ -1,6 +1,6 @@
-# Grand View public website: design rules
+# Grand View: design rules
 
-These rules are for the guest website (`src/pages/public`, `Navbar`, `Footer`). The staff system (`src/pages/pms`) keeps its own look.
+These rules are for the guest website (`src/pages/public`, `Navbar`, `Footer`). The staff system (`src/pages/pms`) uses the same colours and fonts, with its own rules at the end.
 
 ## The idea
 
@@ -46,6 +46,22 @@ The model is the one loud thing. Everything around it stays quiet.
 - The staff system moves quickly (about 0.3 s) and only to show what changed: a card slides to its new place, a number counts
   to its new value, the menu mark slides to the page that opened.
 - With "reduce motion" switched on, everything is simply there.
+
+## Staff system
+
+The same hotel, seen from behind the desk. People work in it all day, so it is calm, dense and quick.
+
+- The one drawing is the hotel on the dashboard (`HotelBoard`): a window for each room, lit when a guest is in. Everything
+  else is lists and hairlines.
+- `lamp` means that somebody is in: the window, the room card, the badge and the bar in the room calendar. Never use it for a warning.
+- One filled `pine` button for the main action of a page, card or window. The others have an outline.
+- Marcellus only for the title of a page or window. Numbers, prices and room numbers use Hanken Grotesk, because 0 and 1 look
+  like letters in Marcellus.
+- More tokens: `ink-soft` for text that supports, `edge` for the border of fields and buttons, `lamp-ink` for text on lamp light.
+- Panels have 6px corners and a `line` border without a shadow. Fields and buttons have 4px corners.
+- States use `StatusBadge`: a dot, a word in sentence case and a colour that means the same on every page.
+- Phones and tablets have a bar at the bottom with the four pages that the role uses most. Windows come up from the bottom.
+  Buttons are at least 40px high there. The smallest text is 12px.
 
 ## Never
 

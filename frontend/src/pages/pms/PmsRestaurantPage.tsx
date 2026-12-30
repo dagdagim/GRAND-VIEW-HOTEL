@@ -174,15 +174,15 @@ export const PmsRestaurantPage: React.FC = () => {
       ) : (
         <>
           {error && (
-            <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+            <p role="alert" className="rounded border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
               {error} You are looking at older information.
             </p>
           )}
           {view === 'OPEN' &&
             sharedRooms.map(([room, list]) => (
-              <div key={room} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-                <p className="text-sm text-slate-700">
-                  <span className="font-semibold text-slate-900">Room {room}</span> has {list.length} orders in the kitchen
+              <div key={room} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-white px-4 py-3">
+                <p className="text-sm text-ink-soft">
+                  <span className="font-semibold text-ink">Room {room}</span> has {list.length} orders in the kitchen
                 </p>
                 <div className="flex gap-2">
                   {(['READY', 'SERVED'] as const).map((status) => (
@@ -206,7 +206,7 @@ export const PmsRestaurantPage: React.FC = () => {
               </div>
             ))}
           {(view === 'OPEN' ? open : finished).length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white">
+            <div className="rounded-md border border-line bg-white">
               <EmptyState
                 icon={ChefHat}
                 title={view === 'OPEN' ? 'No open orders' : 'No finished orders yet'}
@@ -252,7 +252,7 @@ export const PmsRestaurantPage: React.FC = () => {
             )}
             {action.kind === 'time' && (
               <>
-                <p className="text-sm text-slate-600">Minutes from now for each dish. The guest sees the longest one.</p>
+                <p className="text-sm text-ink-soft">Minutes from now for each dish. The guest sees the longest one.</p>
                 {action.order.items.map((item: any, index: number) => (
                   <Field key={item._id || index} label={`${item.quantity} x ${item.name}`}>
                     <input

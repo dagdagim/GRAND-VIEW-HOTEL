@@ -5,6 +5,31 @@ import { Button, Field, inputClass } from '../../components/common/Form';
 import { useAuth } from '../../context/AuthContext';
 import { errorMessage } from '../../lib/errors';
 
+/** Which windows have the light on, in the order they come on */
+const LIT = [25, 18, 30, 3, 13, 22, 9, 27, 0, 15, 20];
+
+/** The hotel in the evening: four floors of eight rooms, some with the light on. */
+const HotelAtDusk: React.FC = () => (
+  <div aria-hidden className="relative hidden overflow-hidden bg-pine-dark lg:block">
+    <div className="absolute inset-x-[12%] bottom-0 top-[18%] flex flex-col">
+      <div className="-mx-3 h-3 bg-pine-soft" />
+      <div className="grid flex-1 grid-cols-8 grid-rows-4 gap-x-[3%] gap-y-[5%] bg-pine px-[5%] pb-[14%] pt-[6%]">
+        {Array.from({ length: 32 }, (_, i) => {
+          const isLit = LIT.includes(i);
+          return (
+            <span
+              key={i}
+              className={`rounded-sm ${isLit ? 'lit bg-lamp' : 'bg-pine-soft/60'}`}
+              style={isLit ? { animationDelay: `${200 + LIT.indexOf(i) * 110}ms` } : undefined}
+            />
+          );
+        })}
+      </div>
+      <span className="absolute bottom-0 left-1/2 h-[9%] w-[14%] -translate-x-1/2 bg-lamp" />
+    </div>
+  </div>
+);
+
 export const PmsLoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
@@ -28,67 +53,66 @@ export const PmsLoginPage: React.FC = () => {
   };
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-slate-900 px-4 py-12">
-      <div className="mb-8 text-center">
-        <p className="font-serif text-3xl font-bold text-white">Grand View Hotel</p>
-        <p className="mt-1 text-sm text-gold-300">Staff system</p>
-      </div>
+    <main className="grid min-h-[100dvh] bg-white font-body text-ink lg:grid-cols-2">
+      <HotelAtDusk />
 
-      <div className="animate-pop-in w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
-        <h1 className="text-xl font-bold text-slate-900">Sign in</h1>
+      <div className="flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-20">
+        <div className="w-full max-w-sm max-lg:mx-auto">
+          <p className="text-sm text-moss">Grand View Hotel, staff system</p>
+          <h1 className="mt-2 text-4xl text-ink">Sign in</h1>
 
-        {error && (
-          <p role="alert" className="animate-shake mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-            {error}
-          </p>
-        )}
+          {error && (
+            <p role="alert" className="animate-shake mt-4 rounded border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              {error}
+            </p>
+          )}
 
-        <form onSubmit={submit} className="mt-5 space-y-4">
-          <Field label="Email">
-            <input
-              type="email"
-              required
-              autoFocus
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className={inputClass}
-            />
-          </Field>
-          <div>
-            <label htmlFor="password" className="mb-1 block text-xs font-semibold text-slate-700">
-              Password
-            </label>
-            <div className="relative">
+          <form onSubmit={submit} className="mt-8 space-y-5">
+            <Field label="Email">
               <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
+                type="email"
                 required
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className={`${inputClass} pr-11`}
+                autoFocus
+                autoComplete="username"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className={inputClass}
               />
-              <button
-                type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-slate-700"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+            </Field>
+            <div>
+              <label htmlFor="password" className="mb-1 block text-[13px] font-semibold text-ink-soft">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className={`${inputClass} pr-11`}
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 px-3 text-moss hover:text-ink-soft"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
-          </div>
-          <Button type="submit" busy={busy} className="w-full">
-            Sign in
-          </Button>
-        </form>
-        <p className="mt-5 text-center text-xs text-slate-500">Forgot your password? Ask a hotel manager.</p>
+            <Button type="submit" busy={busy} className="w-full">
+              Sign in
+            </Button>
+          </form>
+          <p className="mt-5 text-sm text-moss">Forgot your password? Ask a hotel manager.</p>
+          <Link to="/" className="mt-10 inline-block text-sm font-semibold text-pine underline-offset-4 hover:underline">
+            Back to the hotel website
+          </Link>
+        </div>
       </div>
-
-      <Link to="/" className="mt-6 text-sm text-slate-300 hover:text-white">
-        Back to the hotel website
-      </Link>
     </main>
   );
 };

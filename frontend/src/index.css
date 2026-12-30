@@ -4,18 +4,15 @@
 
 @layer base {
   body {
-    background-color: #f8f9fa;
-    color: #1e293b;
-    font-family: 'Inter Variable', system-ui, -apple-system, sans-serif;
+    background-color: #ffffff;
+    color: #14211d;
+    font-family: 'Hanken Grotesk Variable', system-ui, sans-serif;
   }
 
-  h1, h2, h3, .font-display {
-    font-family: 'Playfair Display Variable', Georgia, serif;
-  }
-
-  /* Playfair Display defaults to old-style figures, which look uneven in prices and room numbers. */
-  h1, h2, h3, .font-display, .font-serif {
-    font-variant-numeric: lining-nums;
+  /* Marcellus has one weight. Smaller headings in the staff system and the room portal use the text font. */
+  h1 {
+    font-family: Marcellus, 'Noto Serif Ethiopic', Georgia, serif;
+    font-weight: 400;
   }
 
   table {
@@ -24,7 +21,7 @@
 
   /* One visible keyboard focus style everywhere */
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid #b38728;
+    outline: 2px solid #24423a;
     outline-offset: 2px;
   }
 
@@ -66,7 +63,7 @@
   .site :where(a, button, input, select, textarea, [tabindex]):focus-visible {
     outline-color: #24423a;
   }
-  .site label > span.text-xs {
+  .site .field-label {
     @apply mb-1.5 text-sm font-medium text-ink;
   }
   .btn {
@@ -257,23 +254,23 @@
   }
 }
 
-/* Custom subtle scrollbars for operational data tables & tape chart */
+/* Thin scrollbars for tables and the room calendar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #a9b6b0;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #55645e;
 }
 
 /* Printing: when a page has a .print-area (invoice, room card), only that is printed */

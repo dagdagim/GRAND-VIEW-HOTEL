@@ -30,16 +30,16 @@ const Panel: React.FC<{
   empty: string;
   children: React.ReactNode;
 }> = ({ title, icon: Icon, count, empty, children }) => (
-  <section className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xs">
-    <h2 className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">
-      <Icon className="h-4 w-4 text-gold-dark" />
+  <section className="flex flex-col rounded-md border border-line bg-white">
+    <h2 className="flex items-center gap-2 border-b border-line px-4 py-3 text-[15px] font-semibold text-ink">
+      <Icon className="h-4 w-4 text-moss" />
       {title}
-      <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{count}</span>
+      <span className="ml-auto rounded-full bg-mist px-2 py-0.5 text-[13px] font-semibold text-ink-soft">{count}</span>
     </h2>
     {count === 0 ? (
-      <p className="px-4 py-6 text-center text-sm text-slate-500">{empty}</p>
+      <p className="px-4 py-5 text-sm text-moss">{empty}</p>
     ) : (
-      <Flow as="ul" className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+      <Flow as="ul" className="max-h-72 divide-y divide-line overflow-y-auto">
         {children}
       </Flow>
     )}
@@ -63,6 +63,7 @@ export const PmsFrontDeskPage: React.FC = () => {
   const [walkIn, setWalkIn] = useState<{ roomId: string } | null>(null);
   const [dispatchRequest, setDispatchRequest] = useState<any>(null);
   const [cardRoomNumber, setCardRoomNumber] = useState('');
+  const [wanted, setWanted] = useState('');
   const confirmedTx = useRef('');
 
   const load = useCallback(async () => {
@@ -83,11 +84,21 @@ export const PmsFrontDeskPage: React.FC = () => {
     return () => clearInterval(timer);
   }, [load]);
 
-  // Links from other pages: ?action=walkin, ?checkin=<booking>, ?checkout=<stay>, and the way back from Chapa
+  // A window of the hotel drawing was chosen: go to that room
+  useEffect(() => {
+    if (!board || !wanted) return;
+    const card = document.getElementById(`room-${wanted}`);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: 'center' });
+    setWanted('');
+  }, [board, wanted]);
+
+  // Links from other pages: ?action=walkin, ?room=<number>, ?checkin=<booking>, ?checkout=<stay>, and the way back from Chapa
   useEffect(() => {
     const checkIn = searchParams.get('checkin');
     const checkOut = searchParams.get('checkout');
     const txRef = searchParams.get('tx_ref');
+    if (searchParams.get('room')) setWanted(searchParams.get('room')!);
     if (searchParams.get('action') === 'walkin') setWalkIn({ roomId: '' });
     if (checkIn) setCheckInId(checkIn);
     if (checkOut) setCheckOutId(checkOut);
@@ -135,9 +146,10 @@ export const PmsFrontDeskPage: React.FC = () => {
             await load();
             setRefreshing(false);
           }}
-        >
-          Refresh
-        </Button>
+          aria-label="Refresh"
+          title="Refresh"
+          className="!px-3"
+        />
         <Button variant="secondary" icon={CalendarPlus} onClick={() => navigate('/pms/reservations?new=1')}>
           New booking
         </Button>
@@ -147,7 +159,7 @@ export const PmsFrontDeskPage: React.FC = () => {
       </PageHeader>
 
       {error && board && (
-        <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+        <p role="alert" className="rounded border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
           {error} You are looking at older information.
         </p>
       )}
@@ -160,17 +172,17 @@ export const PmsFrontDeskPage: React.FC = () => {
         )
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
             <Panel title="Arriving" icon={LogIn} count={board.todayArrivals.length} empty="No more guests are due today.">
               {board.todayArrivals.map((booking: any) => (
                 <li key={booking._id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">{guestName(booking.guest)}</p>
-                    <p className="truncate text-xs text-slate-500">
+                    <p className="truncate text-sm font-semibold text-ink">{guestName(booking.guest)}</p>
+                    <p className="truncate text-[13px] text-moss">
                       {booking.assignedRoom ? `Room ${booking.assignedRoom.roomNumber}` : 'No room yet'}, {booking.roomType?.name}
                     </p>
                     {toDay(booking.checkInDate) < today && (
-                      <p className="text-xs font-semibold text-rose-700">Was due {formatShortDay(booking.checkInDate)}</p>
+                      <p className="text-[13px] font-semibold text-rose-700">Was due {formatShortDay(booking.checkInDate)}</p>
                     )}
                     {booking.status === 'PENDING' && <p className="text-xs text-amber-700">Not confirmed or paid yet</p>}
                   </div>
@@ -180,7 +192,7 @@ export const PmsFrontDeskPage: React.FC = () => {
                         No-show or change
                       </Button>
                     )}
-                    <Button small variant="success" onClick={() => setCheckInId(booking._id)}>
+                    <Button small onClick={() => setCheckInId(booking._id)}>
                       Check in
                     </Button>
                   </div>
@@ -192,10 +204,10 @@ export const PmsFrontDeskPage: React.FC = () => {
               {board.todayDepartures.map((booking: any) => (
                 <li key={booking._id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">{guestName(booking.guest)}</p>
-                    <p className="truncate text-xs text-slate-500">Room {booking.assignedRoom?.roomNumber}</p>
+                    <p className="truncate text-sm font-semibold text-ink">{guestName(booking.guest)}</p>
+                    <p className="truncate text-[13px] text-moss">Room {booking.assignedRoom?.roomNumber}</p>
                     {toDay(booking.checkOutDate) < today && (
-                      <p className="text-xs font-semibold text-rose-700">
+                      <p className="text-[13px] font-semibold text-rose-700">
                         Should have left {formatShortDay(booking.checkOutDate)}
                       </p>
                     )}
@@ -217,13 +229,13 @@ export const PmsFrontDeskPage: React.FC = () => {
                 <li key={request._id} className="space-y-2 px-4 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="text-sm font-semibold text-ink">
                         Room {request.roomNumber}: {request.item}
                       </p>
                       {request.specialInstructions && (
-                        <p className="line-clamp-2 text-xs text-slate-600">{request.specialInstructions}</p>
+                        <p className="line-clamp-2 text-[13px] text-ink-soft">{request.specialInstructions}</p>
                       )}
-                      <p className="text-xs text-slate-500">
+                      <p className="text-[13px] text-moss">
                         {formatDateTime(request.createdAt)}
                         {request.assignedStaff && `, ${request.assignedStaff.name}`}
                       </p>
@@ -283,7 +295,7 @@ export const PmsFrontDeskPage: React.FC = () => {
           </div>
 
           {shown.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white">
+            <div className="rounded-md border border-line bg-white">
               <EmptyState
                 icon={BedDouble}
                 title="No rooms match"

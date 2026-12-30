@@ -126,6 +126,9 @@ export const Glide: React.FC<{ on: unknown; className: string }> = ({ on, classN
     const ready = requestAnimationFrame(() => (element.dataset.ready = 'true')); // no slide on the first showing
     const watch = new ResizeObserver(place);
     watch.observe(box);
+    // A count that arrives later makes the chosen item wider
+    const item = box.querySelector('[data-on="true"]');
+    if (item) watch.observe(item);
     return () => {
       cancelAnimationFrame(ready);
       watch.disconnect();

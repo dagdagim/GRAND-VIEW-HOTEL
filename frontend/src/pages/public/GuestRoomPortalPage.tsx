@@ -116,7 +116,7 @@ export const GuestRoomPortalPage: React.FC = () => {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center bg-stone-50 px-6 py-10 text-center">
         <CheckCircle2 className="h-12 w-12 text-emerald-600" />
-        <h1 className="mt-4 font-serif text-3xl font-bold text-stone-900">Thank you for staying with us</h1>
+        <h1 className="mt-4 font-display text-3xl text-stone-900">Thank you for staying with us</h1>
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-stone-600">
           You have checked out, so this page is closed. We hope to welcome you again soon.
         </p>
@@ -206,7 +206,7 @@ export const GuestRoomPortalPage: React.FC = () => {
       <header className="border-b border-stone-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4">
           <div className="min-w-0">
-            <h1 className="font-serif text-2xl font-bold">Room {room.roomNumber}</h1>
+            <h1 className="font-display text-2xl ">Room {room.roomNumber}</h1>
             <p className="truncate text-sm text-stone-600">
               {guest.name}, until {formatDay(stay.scheduledCheckOut)}
             </p>
@@ -247,7 +247,7 @@ export const GuestRoomPortalPage: React.FC = () => {
         </div>
 
         {stay.dayFinished && (
-          <div className="flex animate-pop-in flex-col gap-3 rounded-2xl bg-navy-900 p-4 text-white sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex animate-pop-in flex-col gap-3 rounded-2xl bg-pine-dark p-4 text-white sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm leading-relaxed">
               <span className="font-semibold">Sleep well.</span>{' '}
               {stay.wakeUpCallTime ? `We will call you at ${stay.wakeUpCallTime}.` : 'No wake-up call is set.'}

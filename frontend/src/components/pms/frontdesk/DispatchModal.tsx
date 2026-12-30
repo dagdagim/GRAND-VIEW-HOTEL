@@ -52,9 +52,9 @@ export const DispatchModal: React.FC<Props> = ({ request, onClose, onDone }) => 
   return (
     <Modal isOpen={!!request} onClose={onClose} title={`Send request from Room ${request?.roomNumber}`} subtitle={request?.guestName}>
       <form onSubmit={submit} className="space-y-4">
-        <div className="rounded-xl bg-slate-50 p-4">
-          <p className="font-semibold text-slate-900">{request?.item}</p>
-          {request?.specialInstructions && <p className="mt-1 text-sm text-slate-600">{request.specialInstructions}</p>}
+        <div className="rounded-md bg-mist p-4">
+          <p className="font-semibold text-ink">{request?.item}</p>
+          {request?.specialInstructions && <p className="mt-1 text-sm text-ink-soft">{request.specialInstructions}</p>}
         </div>
         <Field label="Housekeeper">
           <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)} className={inputClass}>

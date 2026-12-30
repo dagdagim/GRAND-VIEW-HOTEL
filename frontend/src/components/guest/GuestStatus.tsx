@@ -78,7 +78,7 @@ export const GuestStatus: React.FC<{ activity: GuestActivity | null; error: stri
     <div className="space-y-8">
       {orders.length > 0 && (
         <section>
-          <h2 className="mb-3 font-serif text-xl font-bold text-stone-900">Food orders</h2>
+          <h2 className="mb-3 font-display text-xl text-stone-900">Food orders</h2>
           <ul className="space-y-3">
             {orders.map((order) => (
               <li key={order._id} className={card}>
@@ -107,7 +107,7 @@ export const GuestStatus: React.FC<{ activity: GuestActivity | null; error: stri
 
       {requests.length > 0 && (
         <section>
-          <h2 className="mb-3 font-serif text-xl font-bold text-stone-900">Requests</h2>
+          <h2 className="mb-3 font-display text-xl text-stone-900">Requests</h2>
           <ul className="space-y-3">
             {requests.map((request) => (
               <li key={request._id} className={card}>

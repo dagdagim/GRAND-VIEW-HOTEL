@@ -39,7 +39,7 @@ export const GuestBill: React.FC = () => {
   return (
     <section aria-label="Your bill" className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
       <p className="text-sm text-stone-600">{bill.balance > 0 ? 'Left to pay' : bill.balance < 0 ? 'The hotel owes you' : 'All paid'}</p>
-      <p className="font-serif text-3xl font-bold text-stone-900">{birr(Math.abs(bill.balance))}</p>
+      <p className="font-display text-3xl text-stone-900">{birr(Math.abs(bill.balance))}</p>
       <p className="mt-1 text-xs text-stone-500">Pay at reception, any time before you leave.</p>
 
       <ul className="mt-5 divide-y divide-stone-100 border-y border-stone-100">

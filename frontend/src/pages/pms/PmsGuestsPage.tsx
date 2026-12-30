@@ -14,9 +14,9 @@ import api from '../../api/client';
 const PAGE_SIZE = 25;
 const LEVELS = ['STANDARD', 'SILVER', 'GOLD', 'PLATINUM'];
 const LEVEL_STYLE: Record<string, string> = {
-  SILVER: 'bg-slate-200 text-slate-800',
-  GOLD: 'bg-gold-100 text-gold-800',
-  PLATINUM: 'bg-navy-900 text-white'
+  SILVER: 'bg-line text-ink',
+  GOLD: 'bg-lamp/25 text-lamp-ink',
+  PLATINUM: 'bg-pine-dark text-white'
 };
 
 /** Walk-in guests without an email get a placeholder address, which staff should not see. */
@@ -64,30 +64,30 @@ const GuestProfile: React.FC<{ id: string | null; onClose: () => void }> = ({ id
               ['Guest level', readable(guest.vipLevel)]
             ].map(([label, value]) => (
               <div key={label} className="min-w-0">
-                <dt className="text-xs text-slate-500">{label}</dt>
-                <dd className="break-words font-semibold text-slate-900">{value || value === 0 ? value : 'Not given'}</dd>
+                <dt className="text-[13px] text-moss">{label}</dt>
+                <dd className="break-words font-semibold text-ink">{value || value === 0 ? value : 'Not given'}</dd>
               </div>
             ))}
           </dl>
-          {guest.notes && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{guest.notes}</p>}
+          {guest.notes && <p className="rounded bg-mist p-3 text-sm text-ink-soft">{guest.notes}</p>}
 
           <section>
-            <h3 className="mb-2 text-sm font-bold text-slate-900">Bookings</h3>
+            <h3 className="mb-2 text-[15px] font-semibold text-ink">Bookings</h3>
             {profile.reservations.length === 0 ? (
-              <p className="text-sm text-slate-500">No bookings yet.</p>
+              <p className="text-sm text-moss">No bookings yet.</p>
             ) : (
-              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              <ul className="divide-y divide-line rounded-md border border-line">
                 {profile.reservations.map((booking: any) => (
                   <li key={booking._id}>
                     <Link
                       to={`/pms/reservations?booking=${booking._id}`}
-                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-slate-50"
+                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-mist"
                     >
                       <span className="min-w-0">
-                        <span className="block font-medium text-slate-900">
+                        <span className="block font-medium text-ink">
                           {formatShortDay(booking.checkInDate)} to {formatDay(booking.checkOutDate)}
                         </span>
-                        <span className="block truncate text-xs text-slate-500">
+                        <span className="block truncate text-[13px] text-moss">
                           {booking.assignedRoom ? `Room ${booking.assignedRoom.roomNumber}, ` : ''}
                           {booking.roomType?.name}, {birr(booking.pricing?.total)}
                         </span>
@@ -142,7 +142,7 @@ export const PmsGuestsPage: React.FC = () => {
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-moss" />
           <input
             type="search"
             aria-label="Search guests"
@@ -170,7 +170,7 @@ export const PmsGuestsPage: React.FC = () => {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-md border border-line bg-white">
         {error ? (
           <ErrorState message={error} onRetry={load} />
         ) : !result ? (
@@ -179,29 +179,29 @@ export const PmsGuestsPage: React.FC = () => {
           <EmptyState icon={Users} title="No guests found" text="Try another name, phone or level." />
         ) : (
           <>
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line">
               {result.guests.map((guest: any) => (
                 <li key={guest._id}>
                   <button
                     type="button"
                     onClick={() => setOpenId(guest._id)}
-                    className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 px-4 py-3 text-left hover:bg-slate-50 md:grid-cols-[2fr_2fr_1fr_1fr]"
+                    className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 px-4 py-3 text-left hover:bg-mist md:grid-cols-[2fr_2fr_1fr_1fr]"
                   >
                     <span className="min-w-0">
                       <span className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-slate-900">{guestName(guest)}</span>
+                        <span className="truncate text-sm font-semibold text-ink">{guestName(guest)}</span>
                         <Level level={guest.vipLevel} />
                       </span>
-                      <span className="block text-xs text-slate-500">{guest.nationality}</span>
+                      <span className="block text-[13px] text-moss">{guest.nationality}</span>
                     </span>
                     <span className="hidden min-w-0 md:block">
-                      <span className="block text-sm text-slate-700">{guest.phone}</span>
-                      <span className="block truncate text-xs text-slate-500">{emailOf(guest)}</span>
+                      <span className="block text-sm text-ink-soft">{guest.phone}</span>
+                      <span className="block truncate text-[13px] text-moss">{emailOf(guest)}</span>
                     </span>
-                    <span className="text-right text-sm text-slate-700 md:text-left">
+                    <span className="text-right text-sm text-ink-soft md:text-left">
                       {guest.totalStays || 0} stay{guest.totalStays === 1 ? '' : 's'}
                     </span>
-                    <span className="hidden text-right text-sm font-semibold tabular-nums text-slate-900 md:block">
+                    <span className="hidden text-right text-sm font-semibold tabular-nums text-ink md:block">
                       {birr(guest.totalSpend)}
                     </span>
                   </button>

@@ -108,6 +108,7 @@ export const getDashboardSummary = async (req: AuthenticatedRequest, res: Respon
           paymentsReceivedToday: report.summary.paymentsReceived
         })
       },
+      rooms: allRooms.map(({ roomNumber, floor, status }) => ({ roomNumber, floor, status })),
       ...(seesGuests && { receptionist: { arrivals, departures, inHouseStays } }),
       ...(seesRestaurant && {
         restaurant: {

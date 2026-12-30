@@ -147,7 +147,7 @@ export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) =>
                 className="h-40 w-full bg-stone-100 object-cover"
               />
               <div className="flex flex-1 flex-col p-4">
-                <h3 className="font-serif text-lg font-bold leading-snug text-stone-900">{dish.name}</h3>
+                <h3 className="font-display text-lg leading-snug text-stone-900">{dish.name}</h3>
                 <p className="mt-1 text-sm leading-relaxed text-stone-600">{dish.description}</p>
                 <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500">
                   <span className="flex items-center gap-1">
@@ -161,7 +161,7 @@ export const GuestMenu: React.FC<{ onOrdered: () => void }> = ({ onOrdered }) =>
                   ))}
                 </p>
                 <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-                  <span className="font-serif text-lg font-bold text-stone-900">{birr(dish.price)}</span>
+                  <span className="font-display text-lg text-stone-900">{birr(dish.price)}</span>
                   {basket[dish._id] ? (
                     <Quantity name={dish.name} value={basket[dish._id]} onChange={(amount) => change(dish._id, amount)} />
                   ) : (

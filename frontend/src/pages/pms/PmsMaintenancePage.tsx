@@ -142,7 +142,7 @@ export const PmsMaintenancePage: React.FC = () => {
       ) : !data ? (
         <LoadingCards label="Loading repairs" />
       ) : data.tickets.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white">
+        <div className="rounded-md border border-line bg-white">
           <EmptyState icon={Wrench} title="No repairs here" text="Report a problem when something is broken." />
         </div>
       ) : (
@@ -150,36 +150,36 @@ export const PmsMaintenancePage: React.FC = () => {
           {data.tickets.map((ticket: any) => {
             const isOpen = OPEN.includes(ticket.status);
             return (
-              <article key={ticket._id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <article key={ticket._id} className="flex flex-col rounded-md border border-line bg-white p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-500">
+                    <p className="text-[13px] font-semibold text-moss">
                       {ticket.room ? `Room ${ticket.room.roomNumber}` : ticket.facilityArea || 'Shared area'}
                     </p>
-                    <h3 className="font-bold leading-snug text-slate-900">{ticket.issueTitle}</h3>
+                    <h3 className="font-semibold leading-snug text-ink">{ticket.issueTitle}</h3>
                   </div>
                   <StatusBadge status={ticket.status} />
                 </div>
 
-                <div className="flex-1 space-y-2 py-3 text-sm text-slate-700">
+                <div className="flex-1 space-y-2 py-3 text-sm text-ink-soft">
                   {ticket.description !== ticket.issueTitle && <p className="line-clamp-3">{ticket.description}</p>}
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[13px] text-moss">
                     {CATEGORY_LABELS[ticket.category] || readable(ticket.category)}, {ticket.ticketNumber},{' '}
                     {formatDateTime(ticket.createdAt)}
                     {(ticket.reportedByName || ticket.reportedBy?.name) &&
                       `, reported by ${ticket.reportedByName || ticket.reportedBy.name}`}
                   </p>
                   {isOpen && ['HIGH', 'CRITICAL'].includes(ticket.priority) && (
-                    <p className="text-xs font-semibold text-rose-700">{readable(ticket.priority)} priority</p>
+                    <p className="text-[13px] font-semibold text-rose-700">{readable(ticket.priority)} priority</p>
                   )}
                   {isOpen && ticket.blockRoomFromBooking && (
-                    <p className="flex items-center gap-1.5 text-xs font-semibold text-purple-800">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
                       <Lock className="h-3.5 w-3.5" />
                       Room is closed until this is repaired
                     </p>
                   )}
                   {!isOpen && (
-                    <p className="text-xs text-slate-600">
+                    <p className="text-[13px] text-ink-soft">
                       {ticket.resolutionNotes || 'Repaired'}
                       {ticket.cost > 0 && `, cost ${birr(ticket.cost)}`}
                     </p>
@@ -187,7 +187,7 @@ export const PmsMaintenancePage: React.FC = () => {
                 </div>
 
                 {isOpen && (
-                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <div className="space-y-2 border-t border-line pt-3">
                     <select
                       aria-label={`Technician for ${ticket.issueTitle}`}
                       value={ticket.assignedTo?._id || ''}
@@ -218,7 +218,6 @@ export const PmsMaintenancePage: React.FC = () => {
                       )}
                       <Button
                         className="flex-1"
-                        variant="success"
                         disabled={busyId === ticket._id}
                         onClick={() => {
                           setFinishing(ticket);
@@ -252,11 +251,11 @@ export const PmsMaintenancePage: React.FC = () => {
             <input type="number" min={0} step="0.01" value={cost} onChange={(event) => setCost(event.target.value)} className={inputClass} />
           </Field>
           {finishing?.blockRoomFromBooking && (
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-ink-soft">
               Room {finishing.room?.roomNumber} goes to housekeeping for cleaning, then it can be used again.
             </p>
           )}
-          <FormActions onCancel={() => setFinishing(null)} submitLabel="Finish repair" busy={busyId === finishing?._id} variant="success" />
+          <FormActions onCancel={() => setFinishing(null)} submitLabel="Finish repair" busy={busyId === finishing?._id} />
         </form>
       </Modal>
 
@@ -314,16 +313,16 @@ export const PmsMaintenancePage: React.FC = () => {
             </select>
           </Field>
           {form?.roomId && (
-            <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+            <label className="flex items-start gap-2.5 rounded border border-line p-3 text-sm text-ink-soft">
               <input
                 type="checkbox"
                 checked={form.blockRoomFromBooking}
                 onChange={(event) => setForm({ ...form, blockRoomFromBooking: event.target.checked })}
-                className="mt-0.5 h-4 w-4 accent-slate-900"
+                className="mt-0.5 h-4 w-4 accent-pine"
               />
               <span>
-                <span className="font-semibold text-slate-900">Close the room until it is repaired</span>
-                <span className="block text-xs text-slate-500">Nobody can book it or check in to it meanwhile.</span>
+                <span className="font-semibold text-ink">Close the room until it is repaired</span>
+                <span className="block text-[13px] text-moss">Nobody can book it or check in to it meanwhile.</span>
               </span>
             </label>
           )}

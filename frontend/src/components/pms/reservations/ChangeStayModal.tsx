@@ -212,12 +212,12 @@ export const ChangeStayModal: React.FC<Props> = ({ reservationId, onClose, onDon
 
           <div aria-live="polite" className="space-y-3">
             {problem ? (
-              <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+              <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-800">
                 {problem}
               </p>
             ) : plan ? (
               <>
-                <dl className="space-y-1.5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+                <dl className="space-y-1.5 rounded-md bg-mist p-4 text-sm text-ink-soft">
                   <div className="flex justify-between gap-3">
                     <dt>
                       {plan.nights} night{plan.nights === 1 ? '' : 's'} in Room {plan.roomNumber}, {birr(plan.rate)} a night
@@ -228,25 +228,25 @@ export const ChangeStayModal: React.FC<Props> = ({ reservationId, onClose, onDon
                   </div>
                   <div className="flex justify-between">
                     <dt>New total</dt>
-                    <dd className="font-semibold tabular-nums text-slate-900">{birr(plan.newTotal)}</dd>
+                    <dd className="font-semibold tabular-nums text-ink">{birr(plan.newTotal)}</dd>
                   </div>
-                  <div className="flex justify-between border-t border-slate-200 pt-2 font-bold text-slate-900">
+                  <div className="flex justify-between border-t border-line pt-2 font-semibold text-ink">
                     <dt>{plan.balance < 0 ? 'To give back to the guest' : 'Left to pay'}</dt>
                     <dd className="tabular-nums">{birr(Math.abs(plan.balance))}</dd>
                   </div>
                 </dl>
                 {plan.roomChanges && !inHouse && booking.assignedRoom && !form.roomId && (
-                  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                     Room {booking.assignedRoom.roomNumber} does not fit this change, so the booking moves to Room {plan.roomNumber}.
                   </p>
                 )}
                 {needsMove && (
-                  <label className="relative flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <label className="relative flex items-start gap-2.5 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                     <input
                       type="checkbox"
                       checked={moveOthers}
                       onChange={(event) => setMoveOthers(event.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-slate-900"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-pine"
                     />
                     <span>
                       <span className="block font-semibold">The room is booked for someone else during these nights.</span>
@@ -260,7 +260,7 @@ export const ChangeStayModal: React.FC<Props> = ({ reservationId, onClose, onDon
                 )}
               </>
             ) : (
-              <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
+              <p className="rounded bg-mist p-3 text-sm text-moss">
                 {changed ? 'Working out the new price…' : 'Change something to see the new price.'}
               </p>
             )}

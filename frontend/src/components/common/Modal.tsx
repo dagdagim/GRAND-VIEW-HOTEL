@@ -61,31 +61,31 @@ export const Modal: React.FC<ModalProps> = ({
     <div className="fixed inset-0 z-50 overflow-y-auto">
       {/* Backdrop */}
       <div 
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs animate-fade-in" 
+        className="fixed inset-0 bg-pine-dark/60 backdrop-blur-xs animate-fade-in" 
         onClick={onClose} 
       />
 
       {/* Center container */}
-      <div className="flex min-h-full items-center justify-center p-3 sm:p-4">
+      <div className="flex min-h-full items-end justify-center pt-10 sm:items-center sm:p-4">
         <div
           ref={panelRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
           tabIndex={-1}
-          className={`relative overflow-hidden rounded-2xl bg-white text-left shadow-2xl outline-none animate-pop-in w-full my-4 ${maxWidthClass} border border-slate-200`}
+          className={`relative w-full animate-slide-up overflow-hidden rounded-t-lg bg-white text-left shadow-2xl outline-none sm:my-4 sm:animate-pop-in sm:rounded-md ${maxWidthClass}`}
         >
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 gap-3 px-5 sm:px-6 py-4 bg-slate-50/50">
+          <div className="flex items-center justify-between border-b border-line gap-3 px-5 py-4 sm:px-6">
             <div>
-              <h3 id={titleId} className="text-lg font-semibold text-slate-900">{title}</h3>
-              {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+              <h2 id={titleId} className="font-display text-[22px] leading-tight text-ink">{title}</h2>
+              {subtitle && <p className="mt-1 text-[13px] text-moss">{subtitle}</p>}
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+              className="shrink-0 rounded p-2 text-moss hover:bg-mist hover:text-ink-soft transition-colors"
             >
               <X className="w-5 h-5" />
             </button>

@@ -56,7 +56,7 @@ export const PmsAuditLogsPage: React.FC = () => {
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-moss" />
           <input
             type="search"
             aria-label="Search activity"
@@ -80,7 +80,7 @@ export const PmsAuditLogsPage: React.FC = () => {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-md border border-line bg-white">
         {error ? (
           <ErrorState message={error} onRetry={load} />
         ) : !logs ? (
@@ -88,17 +88,17 @@ export const PmsAuditLogsPage: React.FC = () => {
         ) : shown.length === 0 ? (
           <EmptyState icon={ShieldCheck} title="No activity found" text="Try another search or kind of activity." />
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {shown.map((log) => (
               <li key={log._id} className="gap-4 px-4 py-3 sm:flex sm:items-start sm:justify-between">
                 <div className="min-w-0">
-                  <p className="text-sm text-slate-900">{log.details || readable(log.action)}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    <span className="font-semibold text-slate-700">{log.userName || log.user?.name || 'System'}</span>
+                  <p className="text-sm text-ink">{log.details || readable(log.action)}</p>
+                  <p className="mt-0.5 text-[13px] text-moss">
+                    <span className="font-semibold text-ink-soft">{log.userName || log.user?.name || 'System'}</span>
                     {log.user?.role && ` (${readable(log.user.role)})`}, {readable(log.action)}
                   </p>
                 </div>
-                <time dateTime={log.createdAt} className="shrink-0 whitespace-nowrap text-xs text-slate-500">
+                <time dateTime={log.createdAt} className="shrink-0 whitespace-nowrap text-[13px] text-moss">
                   {formatDateTime(log.createdAt)}
                 </time>
               </li>

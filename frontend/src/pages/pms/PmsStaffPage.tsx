@@ -105,7 +105,7 @@ export const PmsStaffPage: React.FC = () => {
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-moss" />
           <input
             type="search"
             aria-label="Search staff"
@@ -125,7 +125,7 @@ export const PmsStaffPage: React.FC = () => {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-md border border-line bg-white">
         {error ? (
           <ErrorState message={error} onRetry={load} />
         ) : !staff ? (
@@ -133,7 +133,7 @@ export const PmsStaffPage: React.FC = () => {
         ) : shown.length === 0 ? (
           <EmptyState icon={Users} title="No staff found" text="Try another name or role." />
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {shown.map((person) => {
               const isMe = person._id === user?.id;
               const mayChange = !isMe && (isSuperAdmin || person.role !== 'SUPER_ADMIN');
@@ -141,7 +141,7 @@ export const PmsStaffPage: React.FC = () => {
                 <li key={person._id} className="flex items-center gap-4 px-4 py-3">
                   <span
                     aria-hidden="true"
-                    className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600 sm:flex"
+                    className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mist text-xs font-semibold text-ink-soft sm:flex"
                   >
                     {person.name
                       .split(' ')
@@ -152,14 +152,14 @@ export const PmsStaffPage: React.FC = () => {
                   </span>
                   <div className="min-w-0 flex-1 md:grid md:grid-cols-3 md:items-center md:gap-4">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
+                      <p className="truncate text-sm font-semibold text-ink">
                         {person.name}
-                        {isMe && <span className="ml-1.5 text-xs font-normal text-slate-500">(you)</span>}
+                        {isMe && <span className="ml-1.5 text-xs font-normal text-moss">(you)</span>}
                       </p>
-                      <p className="truncate text-xs text-slate-500">{person.email}</p>
+                      <p className="truncate text-[13px] text-moss">{person.email}</p>
                     </div>
-                    <p className="text-sm text-slate-700">{roleLabel(person.role)}</p>
-                    <p className={`text-xs ${person.isActive ? 'text-slate-500' : 'font-semibold text-rose-700'}`}>
+                    <p className="text-sm text-ink-soft">{roleLabel(person.role)}</p>
+                    <p className={`text-xs ${person.isActive ? 'text-moss' : 'font-semibold text-rose-700'}`}>
                       {!person.isActive
                         ? 'Account switched off'
                         : person.lastLogin
@@ -171,7 +171,7 @@ export const PmsStaffPage: React.FC = () => {
                     <Button
                       small
                       className="w-24"
-                      variant={person.isActive ? 'danger' : 'secondary'}
+                      variant="secondary"
                       busy={busyId === person._id}
                       onClick={() => toggle(person)}
                     >
