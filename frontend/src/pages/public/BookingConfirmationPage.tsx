@@ -19,7 +19,7 @@ const PAYMENT_TEXT: Record<string, string> = {
 };
 
 const button =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50';
+  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[3px] px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50';
 
 export const BookingConfirmationPage: React.FC = () => {
   const { bookingNumber } = useParams<{ bookingNumber: string }>();
@@ -85,11 +85,11 @@ export const BookingConfirmationPage: React.FC = () => {
 
   if (error) {
     return (
-      <div className="min-h-[60vh] bg-stone-50 py-10">
+      <div className="min-h-[60vh] bg-white py-10">
         <ErrorState message={error} onRetry={start} />
-        <p className="text-center text-sm text-stone-600">
+        <p className="text-center text-sm text-moss">
           Need help? Call reception on{' '}
-          <a href={telHref(hotel.phone)} className="font-semibold text-gold-dark underline">
+          <a href={telHref(hotel.phone)} className="font-semibold text-pine underline">
             {hotel.phone}
           </a>
         </p>
@@ -119,19 +119,19 @@ export const BookingConfirmationPage: React.FC = () => {
 
   const line = (label: string, value: React.ReactNode) => (
     <div className="flex justify-between gap-4">
-      <dt className="text-stone-600">{label}</dt>
-      <dd className="text-right font-medium text-stone-900">{value}</dd>
+      <dt className="text-moss">{label}</dt>
+      <dd className="text-right font-medium text-ink">{value}</dd>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-stone-50 px-4 py-8 sm:px-8 sm:py-12">
+    <div className="min-h-screen bg-white px-4 py-8 sm:px-8 sm:py-12">
       <div className="mx-auto max-w-3xl space-y-6">
-        <div role="status" className={`rounded-2xl border p-5 sm:p-6 ${headline.box}`}>
+        <div role="status" className={`rounded-[3px] border p-5 sm:p-6 ${headline.box}`}>
           <div className="flex items-start gap-3">
             <headline.Icon className="mt-1 h-7 w-7 shrink-0" />
             <div>
-              <h1 className="font-serif text-2xl font-bold">{headline.title}</h1>
+              <h1 className="font-display text-2xl">{headline.title}</h1>
               <p className="mt-1 text-sm">{headline.text}</p>
             </div>
           </div>
@@ -141,20 +141,20 @@ export const BookingConfirmationPage: React.FC = () => {
                 type="button"
                 onClick={pay}
                 disabled={opening || checking}
-                className={`${button} ${awaitingPayment ? 'bg-stone-900 text-white hover:bg-stone-800' : 'border border-stone-300 bg-white text-stone-800 hover:bg-stone-50'}`}
+                className={`${button} ${awaitingPayment ? 'bg-pine text-white hover:bg-pine-dark' : 'border border-line bg-white text-ink hover:bg-mist'}`}
               >
                 <CreditCard className="h-4 w-4" />
                 {opening ? 'Opening Chapa…' : awaitingPayment ? 'Pay with Chapa' : 'Pay online now'}
               </button>
             )}
             {canPayOnline && reference && (
-              <button type="button" onClick={() => checkPayment(reference)} disabled={checking || opening} className={`${button} border border-stone-300 bg-white text-stone-800 hover:bg-stone-50`}>
+              <button type="button" onClick={() => checkPayment(reference)} disabled={checking || opening} className={`${button} border border-line bg-white text-ink hover:bg-mist`}>
                 <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />
                 {checking ? 'Checking payment…' : 'I have paid, check again'}
               </button>
             )}
             {!awaitingPayment && !ended && (
-              <button type="button" onClick={() => window.print()} className={`${button} border border-stone-300 bg-white text-stone-800 hover:bg-stone-50`}>
+              <button type="button" onClick={() => window.print()} className={`${button} border border-line bg-white text-ink hover:bg-mist`}>
                 <Printer className="h-4 w-4" />
                 Print
               </button>
@@ -162,22 +162,22 @@ export const BookingConfirmationPage: React.FC = () => {
           </div>
         </div>
 
-        <article className="print-area rounded-2xl border border-stone-200 bg-white p-5 text-sm shadow-sm sm:p-8">
-          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-200 pb-5">
+        <article className="print-area rounded-[3px] border border-line bg-white p-5 text-sm sm:p-8">
+          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
             <div>
-              <p className="font-serif text-xl font-bold text-stone-900">Grand View Hotel & Suites</p>
-              <p className="mt-0.5 text-xs text-stone-500">{hotel.address}</p>
+              <p className="font-display text-xl text-ink">Grand View Hotel & Suites</p>
+              <p className="mt-0.5 text-sm text-moss">{hotel.address}</p>
             </div>
             <div className="sm:text-right">
-              <p className="text-xs text-stone-500">Booking number</p>
-              <p className="font-serif text-xl font-bold text-stone-900">{booking.bookingNumber}</p>
-              <p className="text-xs font-semibold text-stone-600">{readable(status)}</p>
+              <p className="text-sm text-moss">Booking number</p>
+              <p className="font-display text-xl text-ink">{booking.bookingNumber}</p>
+              <p className="text-sm font-semibold text-moss">{readable(status)}</p>
             </div>
           </header>
 
           <div className="grid gap-x-10 gap-y-6 py-6 sm:grid-cols-2">
             <section>
-              <h2 className="mb-3 font-serif text-lg font-bold text-stone-900">Your stay</h2>
+              <h2 className="mb-3 font-display text-lg text-ink">Your stay</h2>
               <dl className="space-y-2">
                 {line('Check-in', `${formatDay(booking.checkInDate)}, from ${hotel.checkInTime}`)}
                 {line('Check-out', `${formatDay(booking.checkOutDate)}, by ${hotel.checkOutTime}`)}
@@ -188,22 +188,22 @@ export const BookingConfirmationPage: React.FC = () => {
               </dl>
             </section>
             <section>
-              <h2 className="mb-3 font-serif text-lg font-bold text-stone-900">Price</h2>
+              <h2 className="mb-3 font-display text-lg text-ink">Price</h2>
               <dl className="space-y-2">
                 {line(`${birr(pricing.roomRatePerNight)} × ${booking.nights} night${booking.nights === 1 ? '' : 's'}`, birr(pricing.subtotal))}
                 {!!pricing.discount && line('Discount', `− ${birr(pricing.discount)}`)}
                 {line('VAT', birr(pricing.tax))}
                 {line('Service charge', birr(pricing.serviceCharge))}
-                <div className="flex items-baseline justify-between gap-4 border-t border-stone-200 pt-3">
-                  <dt className="font-semibold text-stone-900">Total</dt>
-                  <dd className="font-serif text-xl font-bold text-stone-900">{birr(pricing.total)}</dd>
+                <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3">
+                  <dt className="font-semibold text-ink">Total</dt>
+                  <dd className="font-display text-xl text-ink">{birr(pricing.total)}</dd>
                 </div>
                 {line('Payment', PAYMENT_TEXT[paymentStatus] || readable(paymentStatus))}
               </dl>
             </section>
           </div>
 
-          <section className="border-t border-stone-200 pt-5">
+          <section className="border-t border-line pt-5">
             <dl className="space-y-2">
               {line('Guest', guest?.fullName)}
               {guest?.email && line('Email', guest.email)}
@@ -214,18 +214,18 @@ export const BookingConfirmationPage: React.FC = () => {
             </dl>
           </section>
 
-          <footer className="mt-6 space-y-2 border-t border-stone-200 pt-5 text-xs leading-relaxed text-stone-600">
+          <footer className="mt-6 space-y-2 border-t border-line pt-5 text-sm leading-relaxed text-moss">
             <p>{hotel.bookingPolicy}</p>
             <p>{roomType?.cancellationPolicy || hotel.cancellationPolicy}</p>
             <p>
-              Questions or changes: <a href={telHref(hotel.phone)} className="font-semibold text-stone-900">{hotel.phone}</a>,{' '}
-              <a href={`mailto:${hotel.email}`} className="break-all font-semibold text-stone-900">{hotel.email}</a>
+              Questions or changes: <a href={telHref(hotel.phone)} className="font-semibold text-ink">{hotel.phone}</a>,{' '}
+              <a href={`mailto:${hotel.email}`} className="break-all font-semibold text-ink">{hotel.email}</a>
             </p>
           </footer>
         </article>
 
         <p className="text-center">
-          <Link to="/" className="text-sm font-semibold text-stone-600 underline underline-offset-4 hover:text-stone-900">
+          <Link to="/" className="text-sm font-semibold text-moss underline underline-offset-4 hover:text-ink">
             Back to the hotel website
           </Link>
         </p>

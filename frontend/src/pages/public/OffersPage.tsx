@@ -1,93 +1,86 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check } from 'lucide-react';
 
 export const OffersPage: React.FC = () => {
   const offers = [
     {
-      title: 'Diplomatic Long-Stay Privilege',
-      discount: '15% OFF Extended Stays (7+ Nights)',
-      description: 'Designed for international envoys, consultants, and embassy officials. Includes executive laundry, club lounge meeting room access, and private airport limousine transfer.',
+      title: 'A week or longer',
+      discount: '15% off from 7 nights',
+      description: 'For envoys, consultants and anyone staying on. Laundry, a meeting room and a private airport transfer are included.',
       code: 'DIPLOMAT2026',
       perks: [
-        'Complimentary Daily Executive Club Breakfast',
-        'Daily Laundry & Pressing Service (Up to 3 items)',
-        'Private 4-Person Meeting Room (2 hrs daily)',
-        'Guaranteed Early Check-in & Late 16:00 Checkout'
+        'Breakfast in the lounge every day',
+        'Laundry and pressing, up to 3 items a day',
+        'A meeting room for four, 2 hours a day',
+        'Early check-in, and check-out as late as 16:00'
       ],
       image: 'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1200&q=80'
     },
     {
-      title: 'Weekend Skyline Retreat',
-      discount: 'Complimentary Dinner & Spa Credit',
-      description: 'Escape the city rush. Enjoy Friday to Sunday luxury in our Deluxe King Suite with complimentary 3-course dinner for two at Abyssinia and 60-minute botanical massage.',
+      title: 'A weekend on the roof',
+      discount: 'Dinner for two and a massage included',
+      description: 'Friday to Sunday in the Deluxe King Suite, with a three-course dinner for two at Abyssinia and an hour’s massage.',
       code: 'WEEKENDRETREAT',
       perks: [
-        '3-Course Chef Tasting Dinner at Abyssinia',
-        'ETB 2,500 Botanical Spa Treatment Voucher',
-        'Chilled Ethiopian Rift Valley Wine on Arrival',
-        'Complimentary Rooftop Infinity Pool Cabana'
+        'Three-course dinner at Abyssinia',
+        'ETB 2,500 to spend at the spa',
+        'A bottle of Rift Valley wine when you arrive',
+        'A cabana by the rooftop pool'
       ],
       image: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80'
     },
     {
-      title: 'Corporate Transit Special',
-      discount: 'Seamless Overnight Transit Experience',
-      description: 'Ideal for passengers connecting through Ethiopian Airlines Bole hub. Express check-in, 24/7 baggage care, and instant airport shuttle connectivity.',
+      title: 'One night between flights',
+      discount: 'Check in and out at any hour',
+      description: 'For passengers changing planes at Bole. Quick check-in, a place for your bags and the shuttle whenever you need it.',
       code: 'TRANSITBOLE',
       perks: [
-        '24-Hour Flexible Check-in / Check-out',
-        'Direct Terminal Shuttle every 30 minutes',
-        'Express Continental Breakfast from 04:00 AM',
-        'High-Speed Wi-Fi 6 for remote productivity'
+        'Check-in and check-out at any hour',
+        'Shuttle to the terminal every 30 minutes',
+        'Early breakfast from 04:00',
+        'Fast Wi-Fi for work'
       ],
       image: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1200&q=80'
     }
   ];
 
   return (
-    <div className="min-h-screen bg-stone-50 py-10 sm:py-14">
-      <div className="mx-auto max-w-7xl px-4 sm:px-8">
-        <header className="mb-10 max-w-2xl">
-          <h1 className="font-serif text-4xl font-bold text-stone-900">Offers</h1>
-          <p className="mt-3 text-base leading-relaxed text-stone-600">
-            Choose an offer and book as usual. Reception checks the offer code and confirms your price and extras with you.
-          </p>
-        </header>
+    <main className="mx-auto max-w-[1360px] px-5 pb-24 pt-12 sm:px-10 sm:pt-16">
+      <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">Offers</h1>
+      <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-moss">
+        Choose an offer and book as usual. Reception checks the code and confirms your price and extras with you.
+      </p>
 
-        <ul className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {offers.map((offer) => (
-            <li key={offer.code} className="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-              <img src={offer.image} alt="" loading="lazy" className="h-52 w-full bg-stone-100 object-cover" />
-              <div className="flex flex-1 flex-col p-5 sm:p-6">
-                <h2 className="font-serif text-xl font-bold text-stone-900">{offer.title}</h2>
-                <p className="mt-1 text-sm font-semibold text-gold-dark">{offer.discount}</p>
-                <p className="mt-3 text-sm leading-relaxed text-stone-600">{offer.description}</p>
-                <ul className="mt-4 space-y-2 border-t border-stone-100 pt-4">
-                  {offer.perks.map((perk) => (
-                    <li key={perk} className="flex items-start gap-2 text-sm text-stone-700">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-auto pt-6">
-                  <p className="mb-3 text-xs text-stone-500">
-                    Offer code: <strong className="text-stone-800">{offer.code}</strong>
-                  </p>
-                  <Link
-                    to={`/booking?promo=${offer.code}`}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-stone-800"
-                  >
-                    Book with this offer
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
+      <ul className="mt-12 border-t border-line sm:mt-16">
+        {offers.map((offer) => (
+          <li key={offer.code} className="grid gap-6 border-b border-line py-10 sm:py-12 lg:grid-cols-[minmax(0,20rem)_1fr_1fr] lg:gap-12">
+            <img src={offer.image} alt="" loading="lazy" className="aspect-[4/3] w-full bg-mist object-cover" />
+            <div>
+              <h2 className="text-[1.75rem] leading-tight">{offer.title}</h2>
+              <p className="mt-2 text-pine">{offer.discount}</p>
+              <p className="mt-3 leading-relaxed text-moss">{offer.description}</p>
+            </div>
+            <div className="flex flex-col">
+              <ul className="space-y-2">
+                {offer.perks.map((perk) => (
+                  <li key={perk} className="flex gap-3">
+                    <span aria-hidden className="mt-[9px] h-[7px] w-[7px] shrink-0 rotate-45 bg-lamp" />
+                    {perk}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 lg:mt-auto lg:pt-6">
+                <Link to={`/booking?promo=${offer.code}`} className="btn">
+                  Book this offer
+                </Link>
+                <p className="text-[15px] text-moss">
+                  Code <strong className="font-semibold text-ink">{offer.code}</strong>
+                </p>
               </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
   );
 };

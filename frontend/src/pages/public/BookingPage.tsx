@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Bed, Building2, Check, CheckCircle2, Smartphone,
 import { useCurrency } from '../../context/CurrencyContext';
 import api from '../../api/client';
 import { EmptyState, ErrorState, LoadingCards } from '../../components/common/PageStates';
-import { Field, inputClass } from '../../components/common/Form';
+import { Field } from '../../components/common/Form';
 import { toast } from '../../components/common/Feedback';
 import { addDays, formatDay, hotelToday, nightsBetween } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
@@ -16,9 +16,9 @@ const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80';
 
 const primaryButton =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-stone-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-stone-800 disabled:opacity-50';
+  'btn';
 const backButton =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-stone-100';
+  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[3px] px-3 py-2 text-sm font-semibold text-moss hover:bg-mist';
 
 const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 const isDay = (value: string | null): value is string =>
@@ -143,16 +143,16 @@ export const BookingPage: React.FC = () => {
 
   const price = room && priceOf(room.basePrice);
   const summary = room && price && (
-    <aside className="h-fit space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm lg:sticky lg:top-28">
+    <aside className="h-fit space-y-4 rounded-[3px] border border-line bg-white p-5 lg:sticky lg:top-28">
       <div className="flex gap-3">
-        <img src={room.images?.[0] || FALLBACK_IMAGE} alt="" className="h-20 w-20 shrink-0 rounded-lg bg-stone-100 object-cover" />
+        <img src={room.images?.[0] || FALLBACK_IMAGE} alt="" className="h-20 w-20 shrink-0 rounded-[3px] bg-mist object-cover" />
         <div className="min-w-0">
-          <h2 className="font-serif text-lg font-bold leading-snug text-stone-900">{room.name}</h2>
-          <p className="mt-1 text-xs text-stone-500">{room.bedType}</p>
-          <p className="text-xs text-stone-500">{room.mealPlan}</p>
+          <h2 className="font-display text-lg leading-snug text-ink">{room.name}</h2>
+          <p className="mt-1 text-sm text-moss">{room.bedType}</p>
+          <p className="text-sm text-moss">{room.mealPlan}</p>
         </div>
       </div>
-      <dl className="space-y-1.5 border-t border-stone-100 pt-3 text-sm text-stone-600">
+      <dl className="space-y-1.5 border-t border-line pt-3 text-sm text-moss">
         {[
           ['Check-in', `${formatDay(stay.checkIn)}, from ${hotel.checkInTime}`],
           ['Check-out', `${formatDay(stay.checkOut)}, by ${hotel.checkOutTime}`],
@@ -160,11 +160,11 @@ export const BookingPage: React.FC = () => {
         ].map(([label, value]) => (
           <div key={label} className="flex justify-between gap-4">
             <dt>{label}</dt>
-            <dd className="text-right font-medium text-stone-900">{value}</dd>
+            <dd className="text-right font-medium text-ink">{value}</dd>
           </div>
         ))}
       </dl>
-      <dl className="space-y-1.5 border-t border-stone-100 pt-3 text-sm text-stone-600">
+      <dl className="space-y-1.5 border-t border-line pt-3 text-sm text-moss">
         {[
           [`${birr(room.basePrice)} × ${plural(nights, 'night')}`, price.subtotal],
           [`VAT (${percent(hotel.taxRate)})`, price.tax],
@@ -175,22 +175,22 @@ export const BookingPage: React.FC = () => {
             <dd className="whitespace-nowrap">{birr(Number(value))}</dd>
           </div>
         ))}
-        <div className="flex items-baseline justify-between gap-4 border-t border-stone-100 pt-3 text-stone-900">
+        <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3 text-ink">
           <dt className="font-semibold">Total</dt>
-          <dd className="whitespace-nowrap font-serif text-xl font-bold">{birr(price.total)}</dd>
+          <dd className="whitespace-nowrap font-display text-xl">{birr(price.total)}</dd>
         </div>
       </dl>
       {currency === 'USD' && (
-        <p className="text-xs text-stone-500">About {formatPrice(price.total)}. The hotel charges in birr.</p>
+        <p className="text-sm text-moss">About {formatPrice(price.total)}. The hotel charges in birr.</p>
       )}
-      <p className="text-xs leading-relaxed text-stone-500">{hotel.cancellationPolicy}</p>
+      <p className="text-sm leading-relaxed text-moss">{hotel.cancellationPolicy}</p>
     </aside>
   );
 
   return (
-    <div ref={top} className="min-h-screen scroll-mt-24 bg-stone-50 py-8 sm:py-10">
-      <div className="mx-auto max-w-6xl px-4 sm:px-8">
-        <h1 className="text-center font-serif text-3xl font-bold text-stone-900">Book your stay</h1>
+    <div ref={top} className="min-h-screen scroll-mt-24 bg-white py-8 sm:py-10">
+      <div className="mx-auto max-w-[1200px] px-4 sm:px-8">
+        <h1 className="text-center font-display text-3xl text-ink">Book your stay</h1>
 
         <ol className="mx-auto mb-8 mt-6 flex max-w-xl items-center gap-2 text-sm font-semibold">
           {STEPS.map((label, index) => {
@@ -198,17 +198,17 @@ export const BookingPage: React.FC = () => {
             const reached = step >= number;
             return (
               <React.Fragment key={label}>
-                {index > 0 && <li aria-hidden className={`h-px flex-1 ${reached ? 'bg-stone-900' : 'bg-stone-300'}`} />}
+                {index > 0 && <li aria-hidden className={`h-px flex-1 ${reached ? 'bg-pine' : 'bg-line'}`} />}
                 <li aria-current={step === number ? 'step' : undefined}>
                   <button
                     type="button"
                     disabled={number >= step || submitting}
                     onClick={() => goTo(number)}
-                    className={`flex items-center gap-2 disabled:cursor-default ${reached ? 'text-stone-900' : 'text-stone-500'}`}
+                    className={`flex min-h-[44px] items-center gap-2 disabled:cursor-default ${reached ? 'text-ink' : 'text-moss'}`}
                   >
                     <span
-                      className={`flex h-7 w-7 items-center justify-center rounded-full text-xs ${
-                        reached ? 'bg-stone-900 text-white' : 'bg-stone-200 text-stone-600'
+                      className={`flex h-7 w-7 items-center justify-center rounded-full text-sm ${
+                        reached ? 'bg-pine text-white' : 'bg-mist text-moss'
                       }`}
                     >
                       {step > number ? <Check className="h-4 w-4" /> : number}
@@ -222,8 +222,8 @@ export const BookingPage: React.FC = () => {
         </ol>
 
         {promoCode && (
-          <p className="mb-6 flex items-start gap-2 rounded-xl border border-gold-200 bg-gold-50 p-4 text-sm text-stone-700">
-            <Tag className="mt-0.5 h-4 w-4 shrink-0 text-gold-dark" />
+          <p className="mb-6 flex items-start gap-2 rounded-[3px] border border-line bg-mist p-4 text-sm text-ink">
+            <Tag className="mt-0.5 h-4 w-4 shrink-0 text-pine" />
             <span>
               We will send offer code <strong>{promoCode}</strong> with your booking. Reception checks it and confirms any
               discount with you, so the prices below are the normal prices.
@@ -233,22 +233,22 @@ export const BookingPage: React.FC = () => {
 
         {step === 1 && (
           <div className="space-y-6">
-            <section aria-label="Dates and guests" className="grid grid-cols-2 gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm lg:grid-cols-4">
+            <section aria-label="Dates and guests" className="grid grid-cols-2 gap-4 rounded-[3px] border border-line bg-white p-5 lg:grid-cols-4">
               <Field label="Check-in">
-                <input type="date" min={today} value={stay.checkIn} onChange={(e) => changeCheckIn(e.target.value)} className={inputClass} />
+                <input type="date" min={today} value={stay.checkIn} onChange={(e) => changeCheckIn(e.target.value)} className="site-input" />
               </Field>
               <Field label="Check-out">
-                <input type="date" min={addDays(stay.checkIn, 1)} value={stay.checkOut} onChange={(e) => changeCheckOut(e.target.value)} className={inputClass} />
+                <input type="date" min={addDays(stay.checkIn, 1)} value={stay.checkOut} onChange={(e) => changeCheckOut(e.target.value)} className="site-input" />
               </Field>
               <Field label="Adults">
-                <select value={stay.adults} onChange={(e) => setStay({ ...stay, adults: Number(e.target.value) })} className={inputClass}>
+                <select value={stay.adults} onChange={(e) => setStay({ ...stay, adults: Number(e.target.value) })} className="site-input">
                   {[1, 2, 3, 4].map((count) => (
                     <option key={count}>{count}</option>
                   ))}
                 </select>
               </Field>
               <Field label="Children (0 to 17)">
-                <select value={stay.children} onChange={(e) => setStay({ ...stay, children: Number(e.target.value) })} className={inputClass}>
+                <select value={stay.children} onChange={(e) => setStay({ ...stay, children: Number(e.target.value) })} className="site-input">
                   {[0, 1, 2, 3].map((count) => (
                     <option key={count}>{count}</option>
                   ))}
@@ -256,7 +256,7 @@ export const BookingPage: React.FC = () => {
               </Field>
             </section>
 
-            <h2 className="font-serif text-2xl font-bold text-stone-900">Rooms for {plural(nights, 'night')}</h2>
+            <h2 className="font-display text-2xl text-ink">Rooms for {plural(nights, 'night')}</h2>
 
             {loading ? (
               <LoadingCards cards={3} label="Checking rooms" className="space-y-4" />
@@ -270,49 +270,49 @@ export const BookingPage: React.FC = () => {
                   const left = item.availableRoomsCount;
                   const problem = left <= 0 ? 'Sold out for these dates' : fits(item) ? '' : 'Too small for your group';
                   return (
-                    <li key={item.roomTypeId} className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm md:grid md:grid-cols-12">
+                    <li key={item.roomTypeId} className="overflow-hidden rounded-[3px] border border-line bg-white md:grid md:grid-cols-12">
                       <img
                         src={item.images?.[0] || FALLBACK_IMAGE}
                         alt={item.name}
                         loading="lazy"
-                        className={`h-48 w-full bg-stone-100 object-cover md:col-span-4 md:h-full ${problem ? 'opacity-50 grayscale' : ''}`}
+                        className={`h-48 w-full bg-mist object-cover md:col-span-4 md:h-full ${problem ? 'opacity-50 grayscale' : ''}`}
                       />
                       <div className="flex flex-col justify-between p-5 md:col-span-8">
                         <div>
                           <div className="flex flex-wrap items-start justify-between gap-2">
-                            <h3 className="font-serif text-xl font-bold text-stone-900">{item.name}</h3>
+                            <h3 className="font-display text-xl text-ink">{item.name}</h3>
                             {problem ? (
-                              <span className="rounded-md bg-stone-100 px-2 py-1 text-xs font-semibold text-stone-600">{problem}</span>
+                              <span className="rounded-[3px] bg-mist px-2 py-1 text-sm font-semibold text-moss">{problem}</span>
                             ) : left <= 3 ? (
-                              <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">Only {left} left</span>
+                              <span className="rounded-[3px] bg-amber-50 px-2 py-1 text-sm font-semibold text-amber-800">Only {left} left</span>
                             ) : null}
                           </div>
-                          <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
+                          <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-moss">
                             <span className="flex items-center gap-1.5">
-                              <Users className="h-4 w-4 text-stone-400" />
+                              <Users className="h-4 w-4 text-moss" />
                               Up to {plural(item.maxAdults, 'adult')}
                             </span>
                             <span className="flex items-center gap-1.5">
-                              <Bed className="h-4 w-4 text-stone-400" />
+                              <Bed className="h-4 w-4 text-moss" />
                               {item.bedType}
                             </span>
                             <span>{item.mealPlan}</span>
                           </p>
-                          <p className="mt-3 text-sm leading-relaxed text-stone-600">{item.shortDescription}</p>
+                          <p className="mt-3 text-sm leading-relaxed text-moss">{item.shortDescription}</p>
                           <ul className="mt-3 flex flex-wrap gap-1.5">
                             {item.amenities?.slice(0, 4).map((amenity: string) => (
-                              <li key={amenity} className="rounded bg-stone-100 px-2 py-0.5 text-xs text-stone-700">
+                              <li key={amenity} className="rounded-[2px] bg-mist px-2 py-0.5 text-sm text-ink">
                                 {amenity}
                               </li>
                             ))}
                           </ul>
                         </div>
-                        <div className="mt-5 flex flex-col gap-3 border-t border-stone-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
                           <div>
-                            <p className="font-serif text-xl font-bold text-stone-900">
-                              {formatPrice(item.basePrice)} <span className="font-sans text-xs font-normal text-stone-500">a night</span>
+                            <p className="font-display text-xl text-ink">
+                              {formatPrice(item.basePrice)} <span className="font-sans text-sm font-normal text-moss">a night</span>
                             </p>
-                            <p className="text-xs text-stone-500">
+                            <p className="text-sm text-moss">
                               {formatPrice(priceOf(item.basePrice).total)} for {plural(nights, 'night')}, with tax and service
                             </p>
                           </div>
@@ -346,36 +346,36 @@ export const BookingPage: React.FC = () => {
                   e.preventDefault();
                   goTo(3);
                 }}
-                className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7"
+                className="space-y-4 rounded-[3px] border border-line bg-white p-5 sm:p-7"
               >
                 <div>
-                  <h2 className="font-serif text-2xl font-bold text-stone-900">Your details</h2>
-                  <p className="mt-1 text-sm text-stone-500">Write your name as it is on your ID or passport.</p>
+                  <h2 className="font-display text-2xl text-ink">Your details</h2>
+                  <p className="mt-1 text-sm text-moss">Write your name as it is on your ID or passport.</p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="First name" required>
-                    <input required autoComplete="given-name" value={guest.firstName} onChange={setGuestField('firstName')} className={inputClass} />
+                    <input required autoComplete="given-name" value={guest.firstName} onChange={setGuestField('firstName')} className="site-input" />
                   </Field>
                   <Field label="Last name" required>
-                    <input required autoComplete="family-name" value={guest.lastName} onChange={setGuestField('lastName')} className={inputClass} />
+                    <input required autoComplete="family-name" value={guest.lastName} onChange={setGuestField('lastName')} className="site-input" />
                   </Field>
                   <Field label="Email" required hint="We send your confirmation here.">
-                    <input type="email" required autoComplete="email" value={guest.email} onChange={setGuestField('email')} className={inputClass} />
+                    <input type="email" required autoComplete="email" value={guest.email} onChange={setGuestField('email')} className="site-input" />
                   </Field>
                   <Field label="Phone" required>
-                    <input type="tel" required minLength={9} autoComplete="tel" placeholder="+251 91 123 4567" value={guest.phone} onChange={setGuestField('phone')} className={inputClass} />
+                    <input type="tel" required minLength={9} autoComplete="tel" placeholder="+251 91 123 4567" value={guest.phone} onChange={setGuestField('phone')} className="site-input" />
                   </Field>
                   <Field label="Nationality">
-                    <input value={guest.nationality} onChange={setGuestField('nationality')} className={inputClass} />
+                    <input value={guest.nationality} onChange={setGuestField('nationality')} className="site-input" />
                   </Field>
                   <Field label="Arrival time" hint={`Rooms are ready from ${hotel.checkInTime}.`}>
-                    <input type="time" value={guest.arrivalTime} onChange={setGuestField('arrivalTime')} className={inputClass} />
+                    <input type="time" value={guest.arrivalTime} onChange={setGuestField('arrivalTime')} className="site-input" />
                   </Field>
                 </div>
                 <Field label="Anything we should know?" hint="We do our best, but cannot promise every request.">
-                  <textarea rows={3} maxLength={1000} placeholder="A quiet room, late arrival, airport pickup" value={guest.specialRequests} onChange={setGuestField('specialRequests')} className={inputClass} />
+                  <textarea rows={3} maxLength={1000} placeholder="A quiet room, late arrival, airport pickup" value={guest.specialRequests} onChange={setGuestField('specialRequests')} className="site-input" />
                 </Field>
-                <div className="flex flex-col-reverse gap-2 border-t border-stone-100 pt-5 sm:flex-row sm:justify-between">
+                <div className="flex flex-col-reverse gap-2 border-t border-line pt-5 sm:flex-row sm:justify-between">
                   <button type="button" onClick={() => goTo(1)} className={backButton}>
                     <ArrowLeft className="h-4 w-4" />
                     Change room
@@ -387,8 +387,8 @@ export const BookingPage: React.FC = () => {
                 </div>
               </form>
             ) : (
-              <section className="space-y-5 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7">
-                <h2 className="font-serif text-2xl font-bold text-stone-900">How would you like to pay?</h2>
+              <section className="space-y-5 rounded-[3px] border border-line bg-white p-5 sm:p-7">
+                <h2 className="font-display text-2xl text-ink">How would you like to pay?</h2>
                 <fieldset className="space-y-3">
                   <legend className="sr-only">Payment method</legend>
                   {(
@@ -399,22 +399,22 @@ export const BookingPage: React.FC = () => {
                   ).map(([value, Icon, title, text]) => (
                     <label
                       key={value}
-                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors ${
-                        paymentMethod === value ? 'border-gold-dark bg-gold-50 ring-1 ring-gold-dark' : 'border-stone-200 hover:border-stone-400'
+                      className={`flex cursor-pointer items-start gap-3 rounded-[3px] border p-4 transition-colors ${
+                        paymentMethod === value ? 'border-pine bg-mist ring-1 ring-pine' : 'border-line hover:border-moss'
                       }`}
                     >
-                      <input type="radio" name="payment" checked={paymentMethod === value} onChange={() => setPaymentMethod(value)} className="mt-1 accent-gold-dark" />
-                      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-stone-600" />
+                      <input type="radio" name="payment" checked={paymentMethod === value} onChange={() => setPaymentMethod(value)} className="mt-1 accent-pine" />
+                      <Icon className="mt-0.5 h-5 w-5 shrink-0 text-moss" />
                       <span>
-                        <span className="block text-sm font-semibold text-stone-900">{title}</span>
-                        <span className="mt-0.5 block text-sm text-stone-600">{text}</span>
+                        <span className="block text-sm font-semibold text-ink">{title}</span>
+                        <span className="mt-0.5 block text-sm text-moss">{text}</span>
                       </span>
                     </label>
                   ))}
                 </fieldset>
 
-                <div className="rounded-xl bg-stone-50 p-4 text-sm text-stone-700">
-                  <p className="font-semibold text-stone-900">
+                <div className="rounded-[3px] bg-mist p-4 text-sm text-ink">
+                  <p className="font-semibold text-ink">
                     {guest.firstName} {guest.lastName}
                   </p>
                   <p className="break-words">{guest.email}</p>
@@ -423,12 +423,12 @@ export const BookingPage: React.FC = () => {
                 </div>
 
                 {bookingError && (
-                  <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                  <p role="alert" className="rounded-[3px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
                     {bookingError}
                   </p>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 border-t border-stone-100 pt-5 sm:flex-row sm:justify-between">
+                <div className="flex flex-col-reverse gap-2 border-t border-line pt-5 sm:flex-row sm:justify-between">
                   <button type="button" disabled={submitting} onClick={() => goTo(2)} className={backButton}>
                     <ArrowLeft className="h-4 w-4" />
                     Change details

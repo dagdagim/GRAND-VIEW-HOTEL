@@ -64,6 +64,9 @@
   .site :where(a, button, input, select, textarea, [tabindex]):focus-visible {
     outline-color: #24423a;
   }
+  .site label > span.text-xs {
+    @apply mb-1.5 text-sm font-medium text-ink;
+  }
   .btn {
     @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[3px] bg-pine px-6 py-3 text-base font-medium text-white transition-colors hover:bg-pine-dark disabled:opacity-60;
   }

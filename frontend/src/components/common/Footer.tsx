@@ -1,107 +1,67 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { telHref, useHotelInfo } from '../../lib/hotel';
-import { MapPin, Phone, Mail, Clock, ShieldCheck, Heart } from 'lucide-react';
+
+const PAGES: [string, string][] = [
+  ['/rooms', 'Rooms and suites'],
+  ['/amenities#dining', 'Dining'],
+  ['/amenities', 'Spa, pool and gym'],
+  ['/offers', 'Offers'],
+  ['/about', 'About the hotel'],
+  ['/contact', 'Contact and directions']
+];
 
 export const Footer: React.FC = () => {
   const hotel = useHotelInfo();
+  const link = 'inline-flex min-h-[44px] items-center text-white/80 underline-offset-4 hover:text-white hover:underline';
   return (
-    <footer className="bg-stone-900 text-stone-300 pt-16 pb-12 border-t border-stone-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
-        {/* Brand & Mission */}
-        <div className="space-y-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-full bg-gold/10 border border-gold flex items-center justify-center text-gold font-serif font-bold text-lg">
-              G
-            </div>
-            <div>
-              <span className="block font-serif text-lg tracking-wider font-semibold text-white">
-                GRAND VIEW
-              </span>
-              <span className="block text-[11px] tracking-[0.25em] uppercase text-stone-400 font-medium">
-                Hotel & Suites
-              </span>
-            </div>
+    <footer className="bg-pine-dark text-white">
+      <div className="tilet" aria-hidden />
+      <div className="mx-auto max-w-[1360px] px-5 pb-10 pt-14 sm:px-10 sm:pt-20">
+        <div className="grid gap-12 lg:grid-cols-[1.3fr_1fr_1fr]">
+          <div>
+            <p lang="am" className="font-display text-4xl leading-tight sm:text-5xl">
+              እንኳን ደህና መጡ
+            </p>
+            <p className="mt-3 max-w-sm text-white/75">“Enkuan dehna metu”: welcome. You will hear it at our door, at any hour.</p>
+            <Link to="/booking" className="btn mt-7 !bg-white !text-pine hover:!bg-mist">
+              Book a room
+            </Link>
           </div>
-          <p className="text-xs text-stone-400 leading-relaxed">
-            "Your stay, thoughtfully made." Located in the diplomatic corridor of Bole, Addis Ababa, offering unparalleled luxury, authentic hospitality, and panoramic mountain skylines.
-          </p>
-          <div className="flex items-center space-x-3 pt-2 text-gold text-xs">
-            <ShieldCheck className="w-4 h-4" />
-            <span className="text-stone-300 font-medium">Certified 5-Star Commercial Hospitality</span>
-          </div>
+          <nav aria-label="Pages">
+            <ul>
+              {PAGES.map(([path, name]) => (
+                <li key={name}>
+                  <Link to={path} className={link}>
+                    {name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <address className="space-y-1 not-italic text-white/80">
+            <p className="max-w-[16rem] pb-2">{hotel.address}</p>
+            <p>
+              <a href={telHref(hotel.phone)} className={link}>
+                {hotel.phone}
+              </a>
+            </p>
+            <p>
+              <a href={`mailto:${hotel.email}`} className={`${link} break-all`}>
+                {hotel.email}
+              </a>
+            </p>
+            <p className="pt-2">
+              Check-in from {hotel.checkInTime}, check-out by {hotel.checkOutTime}. Reception is open all night.
+            </p>
+          </address>
         </div>
-
-        {/* Quick Links */}
-        <div>
-          <h4 className="font-serif text-white text-sm font-semibold tracking-wider uppercase mb-4">
-            Navigation
-          </h4>
-          <ul className="space-y-2 text-xs">
-            <li><Link to="/rooms" className="hover:text-gold transition-colors">Rooms & Executive Suites</Link></li>
-            <li><Link to="/booking" className="hover:text-gold transition-colors">Online Booking Engine</Link></li>
-            <li><Link to="/amenities" className="hover:text-gold transition-colors">Wellness, Spa & Dining</Link></li>
-            <li><Link to="/offers" className="hover:text-gold transition-colors">Exclusive Packages & Offers</Link></li>
-            <li><Link to="/about" className="hover:text-gold transition-colors">Our Story & Heritage</Link></li>
-            <li><Link to="/contact" className="hover:text-gold transition-colors">Contact & Directions</Link></li>
-          </ul>
+        <div className="mt-14 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t border-white/15 pt-6 text-sm text-white/65">
+          <p>© {new Date().getFullYear()} Grand View Hospitality PLC</p>
+          <Link to="/pms/dashboard" className="inline-flex min-h-[44px] items-center underline-offset-4 hover:text-white hover:underline">
+            Staff sign-in
+          </Link>
         </div>
-
-        {/* Policies & Operations */}
-        <div>
-          <h4 className="font-serif text-white text-sm font-semibold tracking-wider uppercase mb-4">
-            Guest Information
-          </h4>
-          <ul className="space-y-2 text-xs text-stone-400">
-            <li className="flex items-center space-x-2">
-              <Clock className="w-3.5 h-3.5 text-gold" />
-              <span>Check-in from {hotel.checkInTime}, check-out by {hotel.checkOutTime}</span>
-            </li>
-            <li>Free cancellation up to 48 hours prior</li>
-            <li>Complimentary Airport Shuttle (Every 30m)</li>
-            <li>Valet & Underground Parking Included</li>
-            <li>High-Speed Wi-Fi 6 Throughout Property</li>
-            <li>All major cards & Ethiopian mobile money accepted</li>
-          </ul>
-        </div>
-
-        {/* Contact Info */}
-        <div>
-          <h4 className="font-serif text-white text-sm font-semibold tracking-wider uppercase mb-4">
-            Contact & Location
-          </h4>
-          <div className="space-y-3 text-xs text-stone-400">
-            <div className="flex items-start space-x-2.5">
-              <MapPin className="w-4 h-4 text-gold shrink-0 mt-0.5" />
-              <span>{hotel.address}</span>
-            </div>
-            <div className="flex items-center space-x-2.5">
-              <Phone className="w-4 h-4 text-gold shrink-0" />
-              <a href={telHref(hotel.phone)} className="hover:text-gold">{hotel.phone}</a>
-            </div>
-            <div className="flex items-center space-x-2.5">
-              <Mail className="w-4 h-4 text-gold shrink-0" />
-              <a href={`mailto:${hotel.email}`} className="hover:text-gold break-all">{hotel.email}</a>
-            </div>
-            <div className="pt-2">
-              <Link
-                to="/pms/dashboard"
-                className="inline-block text-[11px] font-semibold text-gold hover:text-gold-light underline underline-offset-4"
-              >
-                Staff sign-in
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 mt-12 pt-6 border-t border-stone-800/80 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500">
-        <p>© {new Date().getFullYear()} Grand View Hospitality PLC. All rights reserved.</p>
-        <p className="mt-2 sm:mt-0 flex items-center space-x-1">
-          <span>Crafted with</span>
-          <Heart className="w-3 h-3 text-gold inline" />
-          <span>for luxury hospitality management.</span>
-        </p>
       </div>
     </footer>
   );

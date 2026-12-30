@@ -1,164 +1,112 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { Users, Bed, Maximize, ArrowRight, Check } from 'lucide-react';
-import { FilterTabs } from '../../components/common/Form';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { RoomModel } from '../../components/public/RoomModel';
 import { ErrorState, LoadingCards } from '../../components/common/PageStates';
-import { errorMessage } from '../../lib/errors';
 import { useCurrency } from '../../context/CurrencyContext';
-import api from '../../api/client';
+import { ROOM_PHOTO, usePublicRooms, whereRoomsAre, type PublicRoom } from '../../lib/rooms';
 
 export const RoomsPage: React.FC = () => {
   const { formatPrice } = useCurrency();
-  const [roomTypes, setRoomTypes] = useState<any[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [loading, setLoading] = useState<boolean>(true);
+  const { rooms, loading, error, reload } = usePublicRooms();
+  const [params] = useSearchParams();
+  // Only one 3D room at a time
+  const [insideId, setInsideId] = useState(params.get('inside') || '');
+  const [dark, setDark] = useState(false);
+  const wanted = useRef(params.get('inside'));
 
-  const [error, setError] = useState('');
-
-  const loadRooms = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await api.get('/public/rooms');
-      setRoomTypes(res.data.roomTypes || []);
-    } catch (err) {
-      setError(errorMessage(err, 'We could not load the rooms.'));
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Coming from "Look inside" on the home page: go straight to that room
   useEffect(() => {
-    loadRooms();
-  }, []);
+    if (!rooms.length || !wanted.current) return;
+    document.getElementById(`room-${wanted.current}`)?.scrollIntoView({ block: 'start' });
+    wanted.current = null;
+  }, [rooms]);
 
-  const categories: string[] = [...new Set(roomTypes.map((room) => room.category))];
-
-  const filteredRooms = selectedCategory === 'ALL'
-    ? roomTypes
-    : roomTypes.filter(r => r.category === selectedCategory);
+  const picture = (room: PublicRoom) => {
+    const inside = insideId === room._id;
+    const choice = 'min-h-[44px] px-4 text-[15px] transition-colors';
+    return (
+      <div className="relative aspect-[4/3] overflow-hidden bg-mist lg:aspect-[3/2]">
+        {inside ? (
+          <RoomModel room={room} sky={dark ? 'night' : 'midday'} />
+        ) : (
+          <img src={room.images?.[0] || ROOM_PHOTO} alt={room.name} loading="lazy" className="h-full w-full object-cover" />
+        )}
+        <div className="absolute bottom-3 left-3 flex rounded-[3px] bg-white p-1">
+          <button type="button" aria-pressed={!inside} onClick={() => setInsideId('')} className={`${choice} rounded-[2px] ${inside ? 'hover:bg-mist' : 'bg-pine text-white'}`}>
+            Photo
+          </button>
+          <button type="button" aria-pressed={inside} onClick={() => setInsideId(room._id)} className={`${choice} rounded-[2px] ${inside ? 'bg-pine text-white' : 'hover:bg-mist'}`}>
+            Look inside in 3D
+          </button>
+        </div>
+        {inside && (
+          <button type="button" aria-pressed={dark} onClick={() => setDark(!dark)} className={`${choice} absolute right-3 top-3 rounded-[3px] bg-white hover:bg-mist`}>
+            {dark ? 'See it by day' : 'See it at night'}
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-stone-50 py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8">
-        {/* Header banner */}
-        <div className="text-center max-w-3xl mx-auto mb-12">
-          <h1 className="font-serif text-4xl sm:text-5xl font-bold text-stone-900 mb-4">
-            Rooms and suites
-          </h1>
-          <p className="text-sm text-stone-600 leading-relaxed">
-            Compare beds, size and price, then check which rooms are free on your dates.
-          </p>
+    <main className="mx-auto max-w-[1360px] px-5 pb-24 pt-12 sm:px-10 sm:pt-16">
+      <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">Rooms and suites</h1>
+      <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-moss">
+        Compare beds, size and price, and look inside in 3D to feel the space before you choose.
+      </p>
 
-          {categories.length > 1 && (
-            <div className="mx-auto mt-8 w-fit max-w-full">
-              <FilterTabs
-                label="Room category"
-                value={selectedCategory}
-                onChange={setSelectedCategory}
-                options={[{ value: 'ALL', label: 'All rooms' }, ...categories.map((name) => ({ value: name, label: name }))]}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Room Grid */}
+      <div className="mt-12 sm:mt-16">
         {loading ? (
           <LoadingCards cards={3} label="Loading rooms" className="space-y-6" />
         ) : error ? (
-          <ErrorState message={error} onRetry={loadRooms} />
+          <ErrorState message={error} onRetry={reload} />
         ) : (
-          <div className="space-y-10">
-            {filteredRooms.map((room) => (
-              <div
-                key={room._id}
-                className="bg-white rounded-2xl overflow-hidden border border-stone-200 shadow-sm hover:shadow-xl transition-all duration-300 grid grid-cols-1 lg:grid-cols-12"
-              >
-                {/* Image Section */}
-                <div className="lg:col-span-5 relative h-72 lg:h-auto min-h-[300px] overflow-hidden bg-stone-100">
-                  <img
-                    src={room.images?.[0] || 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80'}
-                    alt={room.name}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute top-4 left-4 bg-stone-900/80 backdrop-blur-xs text-white text-xs font-semibold px-3 py-1 rounded-md border border-stone-700">
-                    {room.category}
-                  </div>
-                </div>
-
-                {/* Details Section */}
-                <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500 mb-3">
-                      <span className="flex items-center space-x-1.5">
-                        <Users className="w-4 h-4 text-stone-400" />
-                        <span>Up to {room.maxOccupancy} {room.maxOccupancy === 1 ? 'guest' : 'guests'}</span>
-                      </span>
-                      <span className="flex items-center space-x-1.5">
-                        <Bed className="w-4 h-4 text-stone-400" />
-                        <span>{room.bedType}</span>
-                      </span>
-                      <span className="flex items-center space-x-1.5">
-                        <Maximize className="w-4 h-4 text-stone-400" />
-                        <span>{room.sizeSquareMeters} m²</span>
-                      </span>
-                    </div>
-
-                    <h2 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 mb-2">
-                      {room.name}
-                    </h2>
-                    <p className="text-sm text-stone-600 leading-relaxed mb-6">
-                      {room.description}
+          <ul className="space-y-20 sm:space-y-28">
+            {rooms.map((room) => (
+              <li key={room._id} id={`room-${room._id}`} className="grid scroll-mt-24 gap-7 lg:grid-cols-[1.55fr_1fr] lg:gap-14">
+                <div>
+                  {picture(room)}
+                  {insideId === room._id && (
+                    <p className="mt-2 text-[15px] text-moss">
+                      Drag to turn. The floor is drawn to {room.sizeSquareMeters} m²; where the furniture stands is an example.
                     </p>
-
-                    {/* Amenities List */}
-                    <div className="mb-6">
-                      <span className="block text-xs font-bold text-stone-400 mb-2">
-                        In this room
-                      </span>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {room.amenities?.map((amenity: string) => (
-                          <div key={amenity} className="flex items-center space-x-1.5 text-xs text-stone-700">
-                            <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>{amenity}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Pricing Bar and Book Action */}
-                  <div className="pt-6 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <span className="block text-xs text-stone-400 font-semibold">
-                        {room.mealPlan}
-                      </span>
-                      <div className="flex items-baseline space-x-1">
-                        <span className="font-serif text-2xl sm:text-3xl font-bold text-stone-900">
-                          {formatPrice(room.basePrice)}
-                        </span>
-                        <span className="text-xs text-stone-500 font-medium">a night, before tax and service</span>
-                      </div>
-                      <span className="text-xs text-emerald-600 font-medium block mt-0.5">
-                        {room.cancellationPolicy}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center space-x-3">
-                      <Link
-                        to={`/booking?roomType=${room._id}`}
-                        className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 bg-stone-900 hover:bg-stone-800 text-white px-6 py-3 rounded-xl text-sm font-semibold transition-all shadow-md hover:shadow-lg"
-                      >
-                        <span>Check dates</span>
-                        <ArrowRight className="w-4 h-4 text-gold" />
-                      </Link>
-                    </div>
+                  )}
+                </div>
+                <div className="flex flex-col lg:py-2">
+                  <h2 className="text-3xl leading-tight sm:text-[2.1rem]">{room.name}</h2>
+                  <p className="mt-3 leading-relaxed text-moss">{room.description}</p>
+                  <dl className="mt-6 border-t border-line">
+                    {[
+                      ['Size', `${room.sizeSquareMeters} m²`],
+                      ['Bed', room.bedType],
+                      ['Sleeps', `Up to ${room.maxOccupancy}`],
+                      ['Meals', room.mealPlan],
+                      ['Where', whereRoomsAre(room.places)]
+                    ]
+                      .filter(([, value]) => value)
+                      .map(([label, value]) => (
+                        <div key={label} className="grid grid-cols-[5.5rem_1fr] gap-3 border-b border-line py-2.5">
+                          <dt className="text-moss">{label}</dt>
+                          <dd>{value}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                  <p className="mt-4 text-[15px] leading-relaxed text-moss">Also in the room: {room.amenities.join(', ')}.</p>
+                  <div className="mt-7 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 lg:mt-auto lg:pt-7">
+                    <p>
+                      <span className="block font-display text-[1.7rem] leading-tight">{formatPrice(room.basePrice)}</span>
+                      <span className="text-[15px] text-moss">a night, before tax and service</span>
+                    </p>
+                    <Link to={`/booking?roomType=${room._id}`} className="btn">
+                      Check dates
+                    </Link>
                   </div>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
-    </div>
+    </main>
   );
 };

@@ -1,386 +1,278 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { Users, Bed, ArrowRight, Star, Shield, Utensils, Waves, Car, CheckCircle2 } from 'lucide-react';
-import { Field, inputClass } from '../../components/common/Form';
-import { ErrorState, LoadingCards } from '../../components/common/PageStates';
-import { addDays, hotelToday } from '../../lib/dates';
-import { errorMessage } from '../../lib/errors';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { HotelModel } from '../../components/public/HotelModel';
+import { ErrorState } from '../../components/common/PageStates';
 import { useCurrency } from '../../context/CurrencyContext';
-import api from '../../api/client';
+import { addDays, hotelToday } from '../../lib/dates';
+import { ROOM_PHOTO, usePublicRooms, whereRoomsAre } from '../../lib/rooms';
+import { setSky, useSky } from '../../lib/sky';
+import { SKIES, SKY_NAMES, addisTime, clock, ethiopianClock } from '../../three/skies';
+
+const photo = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1400&q=75`;
+
+/** A day at the hotel. The hours are those of the amenities page and the hotel's settings. */
+const DAY = [
+  { hour: 6, minute: 0, title: 'The rooftop pool opens', text: 'It is heated, and at this hour the light is just reaching the Entoto hills.', image: photo('1576013551627-0cc20b96c2a7') },
+  { hour: 6, minute: 30, title: 'Breakfast at Abyssinia', text: 'Ethiopian and continental dishes, inside or on the terrace.', image: photo('1504754524776-8f4f37790ca0') },
+  { hour: 8, minute: 0, title: 'Zoma spa begins', text: 'Frankincense and beeswax treatments, a wood sauna and a eucalyptus steam bath.', image: photo('1540555700478-4be289fbecef') },
+  { hour: 14, minute: 0, title: 'Your room is ready', text: 'Coffee is part of the welcome, roasted and poured the Ethiopian way.', image: photo('1447933601403-0c6688de566e') },
+  { hour: 19, minute: 0, title: 'Dinner at Abyssinia', text: 'Regional dishes from the clay pot, charcoal-grilled steak and fresh perch from Lake Tana.', image: photo('1414235077428-338989a2e8c0') },
+  { hour: 23, minute: 0, title: 'The kitchen stays up', text: 'The restaurant closes. Room service carries on until morning, ordered from your phone.', image: photo('1578474846511-04ba529f0b88') }
+];
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const { formatPrice } = useCurrency();
+  const sky = useSky();
+  const { rooms, loading, error, reload } = usePublicRooms();
 
-  // Booking widget state
+  // ---- Dates ----
   const today = hotelToday();
-  const [checkInDate, setCheckInDate] = useState(today);
-  const [checkOutDate, setCheckOutDate] = useState(addDays(today, 2));
-  const [guests, setGuests] = useState(2);
-
+  const [stay, setStay] = useState({ checkIn: today, checkOut: addDays(today, 2), guests: 2 });
   const changeCheckIn = (day: string) => {
     if (!day || day < today) return;
-    setCheckInDate(day);
-    if (checkOutDate <= day) setCheckOutDate(addDays(day, 1));
+    setStay((old) => ({ ...old, checkIn: day, checkOut: old.checkOut <= day ? addDays(day, 1) : old.checkOut }));
   };
+  const search = `checkIn=${stay.checkIn}&checkOut=${stay.checkOut}&guests=${stay.guests}`;
 
-  // Room types from API
-  const [featuredRooms, setFeaturedRooms] = useState<any[]>([]);
-  const [loadingRooms, setLoadingRooms] = useState(true);
-  const [roomsError, setRoomsError] = useState('');
-
-  const loadRooms = async () => {
-    setLoadingRooms(true);
-    setRoomsError('');
-    try {
-      const res = await api.get('/public/rooms');
-      setFeaturedRooms(res.data.roomTypes || []);
-    } catch (err) {
-      setRoomsError(errorMessage(err, 'We could not load the rooms.'));
-    } finally {
-      setLoadingRooms(false);
-    }
-  };
+  // ---- The model and the room list ----
+  const [roomId, setRoomId] = useState('');
+  const room = rooms.find((item) => item._id === roomId) || rooms[0];
+  const places = useMemo(() => room?.places || [], [room]);
+  const [picture, setPicture] = useState(false);
+  const modelProgress = useRef<(value: number) => void>(() => {});
+  const picker = useRef<HTMLElement>(null);
   useEffect(() => {
-    loadRooms();
+    const update = () => {
+      const top = picker.current?.getBoundingClientRect().top ?? window.innerHeight;
+      modelProgress.current(1 - top / window.innerHeight);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
   }, []);
-
-  const handleCheckAvailability = (e: React.FormEvent) => {
-    e.preventDefault();
-    navigate(`/booking?checkIn=${checkInDate}&checkOut=${checkOutDate}&guests=${guests}`);
+  const pickPlace = ({ floor, spot }: { floor: number; spot: number }) => {
+    const found = rooms.find((item) => item.places?.some((place) => place.floor === floor && place.spot === spot));
+    if (!found) return;
+    setRoomId(found._id);
+    picker.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  // ---- The clock ----
+  const [now, setNow] = useState(addisTime);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(addisTime()), 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const [moment, setMoment] = useState(() => Math.max(0, DAY.reduce((last, item, i) => (item.hour * 60 + item.minute <= now.hour * 60 + now.minute ? i : last), 0)));
+
+  const label = 'mb-1.5 block text-sm font-medium text-ink';
 
   return (
-    <div className="min-h-screen bg-stone-50">
-      {/* 1. HERO SECTION */}
-      <section className="relative min-h-[85vh] flex items-center justify-center bg-stone-950 text-white overflow-hidden">
-        {/* Background Image with elegant overlay */}
-        <div className="absolute inset-0 z-0">
-          <img
-            src="https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=2000&q=85"
-            alt="Grand View Hotel Luxury Facade"
-            className="w-full h-full object-cover object-center opacity-45 scale-105 transition-transform duration-1000"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/40 to-stone-950/30"></div>
+    <main>
+      <div id="hotel-model" className="relative">
+        <div className="sticky top-0 h-[100svh]">
+          <HotelModel progress={modelProgress} chosen={places} onPick={pickPlace} onPicture={() => setPicture(true)} />
         </div>
 
-        {/* Hero Content */}
-        <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-20 text-center">
-          <h1 className="font-serif text-4xl sm:text-6xl md:text-7xl font-bold tracking-tight text-white leading-tight mb-6">
-            Your stay, <br className="hidden sm:inline" />
-            <span className="italic font-normal text-gold-light">thoughtfully made.</span>
-          </h1>
+        <div className="pointer-events-none relative z-10 -mt-[100svh]">
+          {/* First screen: what this is, and the dates */}
+          <section className="mx-auto flex min-h-[100svh] max-w-[1360px] flex-col justify-between px-5 pb-5 pt-24 sm:px-10 sm:pb-10 lg:pt-32">
+            <div className="max-w-[34rem] transition-colors duration-700" style={{ color: SKIES[sky].ink, textShadow: SKIES[sky].lamps === 1 ? '0 1px 14px rgba(8,15,34,.55)' : undefined }}>
+              <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">Thirty-two rooms with a view of Entoto</h1>
+              <p className="mt-4 max-w-[26rem] text-[17px] leading-relaxed sm:mt-5 sm:text-lg">
+                A hotel in Bole, five minutes from Addis Ababa airport by free shuttle.
+              </p>
+            </div>
 
-          <p className="text-stone-300 text-base sm:text-lg max-w-2xl mx-auto mb-10 leading-relaxed">
-            Comfortable rooms, warm Ethiopian hospitality and wide views of Addis Ababa, minutes from Bole airport.
-          </p>
-
-          {/* INTEGRATED BOOKING WIDGET */}
-          <div className="max-w-4xl mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl p-4 sm:p-6 border border-stone-200 text-stone-900 text-left">
-            <form onSubmit={handleCheckAvailability} className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <Field label="Check-in">
-                <input type="date" required min={today} value={checkInDate} onChange={(e) => changeCheckIn(e.target.value)} className={inputClass} />
-              </Field>
-              <Field label="Check-out">
-                <input
-                  type="date"
-                  required
-                  min={addDays(checkInDate, 1)}
-                  value={checkOutDate}
-                  onChange={(e) => e.target.value > checkInDate && setCheckOutDate(e.target.value)}
-                  className={inputClass}
-                />
-              </Field>
-              <Field label="Adults" className="col-span-2 lg:col-span-1">
-                <select value={guests} onChange={(e) => setGuests(Number(e.target.value))} className={inputClass}>
-                  {[1, 2, 3, 4].map((count) => (
-                    <option key={count}>{count}</option>
-                  ))}
-                </select>
-              </Field>
-              <button
-                type="submit"
-                className="col-span-2 flex min-h-[40px] items-center justify-center gap-2 self-end rounded-lg bg-stone-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-stone-800 lg:col-span-1"
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  navigate(`/booking?${search}`);
+                }}
+                className="pointer-events-auto grid grid-cols-2 gap-3 rounded-[3px] bg-white p-4 text-ink shadow-[0_18px_50px_-20px_rgba(8,15,34,.55)] sm:p-5 lg:grid-cols-[10.5rem_10.5rem_6rem_auto]"
               >
-                See free rooms
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </form>
+                <label>
+                  <span className={label}>Check-in</span>
+                  <input type="date" required min={today} value={stay.checkIn} onChange={(e) => changeCheckIn(e.target.value)} className="site-input" />
+                </label>
+                <label>
+                  <span className={label}>Check-out</span>
+                  <input
+                    type="date"
+                    required
+                    min={addDays(stay.checkIn, 1)}
+                    value={stay.checkOut}
+                    onChange={(e) => e.target.value > stay.checkIn && setStay({ ...stay, checkOut: e.target.value })}
+                    className="site-input"
+                  />
+                </label>
+                <label className="max-lg:flex max-lg:items-center max-lg:gap-3">
+                  <span className={`${label} max-lg:mb-0`}>Adults</span>
+                  <select value={stay.guests} onChange={(e) => setStay({ ...stay, guests: Number(e.target.value) })} className="site-input">
+                    {[1, 2, 3, 4].map((count) => (
+                      <option key={count}>{count}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" className="btn self-end whitespace-nowrap !px-5">
+                  See free rooms
+                </button>
+              </form>
+
+              <div className="pointer-events-auto rounded-[3px] bg-white p-1 text-ink sm:w-fit max-sm:empty:hidden">
+                <p className="hidden px-3 pb-2 pt-2.5 text-[15px] sm:block">
+                  It is {clock(now.hour, now.minute)} in Addis Ababa, {ethiopianClock(now.hour, now.minute)} on an Ethiopian clock
+                </p>
+                <div role="radiogroup" aria-label="Time of day in the picture" className={picture ? 'hidden' : 'flex'}>
+                  {SKY_NAMES.map((name) => (
+                    <label key={name} className="relative flex-1 cursor-pointer">
+                      <input type="radio" name="sky" value={name} checked={sky === name} onChange={() => setSky(name)} className="peer sr-only" />
+                      <span className="flex min-h-[40px] items-center justify-center rounded-[2px] px-3 text-[15px] transition-colors hover:bg-mist peer-checked:bg-pine peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pine sm:px-4">
+                        {SKIES[name].label}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Second screen: choose a room, and see where it is */}
+          <section ref={picker} aria-labelledby="pick-room" className="mx-auto flex min-h-[100svh] max-w-[1360px] items-end px-5 pb-5 pt-[46svh] sm:px-10 sm:pb-10 lg:items-center lg:pb-10 lg:pt-24">
+            <div className="pointer-events-auto w-full rounded-[3px] bg-white p-5 shadow-[0_18px_50px_-20px_rgba(8,15,34,.55)] sm:p-7 lg:w-[27rem]">
+              <h2 id="pick-room" className="text-[1.75rem] leading-tight sm:text-3xl">
+                Find your window
+              </h2>
+              <p className="mt-1.5 text-moss max-sm:hidden">{picture ? 'Choose a room and check your dates.' : 'Choose a room, or tap a window in the picture.'}</p>
+
+              {error ? (
+                <ErrorState message={error} onRetry={reload} />
+              ) : loading || !room ? (
+                <div role="status" className="mt-5 space-y-3">
+                  <span className="sr-only">Loading rooms</span>
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <div key={i} className="h-10 animate-pulse bg-mist" />
+                  ))}
+                </div>
+              ) : (
+                <>
+                  <div role="radiogroup" aria-label="Room type" className="mt-4 max-lg:-mx-5 max-lg:flex max-lg:gap-2 max-lg:overflow-x-auto max-lg:px-5 max-lg:pb-1 max-lg:scrollbar-none sm:max-lg:-mx-7 sm:max-lg:px-7">
+                    {rooms.map((item) => (
+                      <label key={item._id} className="relative block cursor-pointer max-lg:shrink-0">
+                        <input type="radio" name="room" checked={item._id === room._id} onChange={() => setRoomId(item._id)} className="peer sr-only" />
+                        <span className="flex min-h-[46px] items-center justify-between gap-4 border-line transition-colors peer-checked:bg-pine peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pine max-lg:rounded-[3px] max-lg:border max-lg:px-4 lg:border-b lg:px-3 lg:hover:bg-mist lg:peer-checked:hover:bg-pine">
+                          <span className="whitespace-nowrap">{item.name}</span>
+                          <span className="whitespace-nowrap text-[15px] tabular-nums opacity-85 max-lg:hidden">{formatPrice(item.basePrice)}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <div aria-live="polite" className="mt-5 flex gap-4">
+                    <img src={room.images?.[0] || ROOM_PHOTO} alt="" className="h-24 w-24 shrink-0 bg-mist object-cover sm:h-28 sm:w-32" />
+                    <div className="min-w-0">
+                      <p className="font-display text-xl leading-snug">{room.sizeSquareMeters} m², {room.bedType.toLowerCase()}</p>
+                      <p className="mt-1 text-[15px] leading-snug text-moss">{whereRoomsAre(room.places)}</p>
+                      <p className="mt-2 leading-snug">
+                        {formatPrice(room.basePrice)} <span className="text-[15px] text-moss">a night, before tax and service</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    <Link to={`/booking?roomType=${room._id}&${search}`} className="btn !px-3">
+                      Check dates
+                    </Link>
+                    <Link to={`/rooms?inside=${room._id}`} className="btn-line !px-3">
+                      Look inside
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* A day at the hotel */}
+      <section aria-labelledby="day" className="mx-auto max-w-[1360px] px-5 py-20 sm:px-10 sm:py-28">
+        <div className="grid gap-10 lg:grid-cols-[1fr_1.05fr] lg:gap-20">
+          <div>
+            <h2 id="day" className="scroll-mt-28 max-w-md text-4xl leading-[1.1] sm:text-[2.75rem]">
+              A day here starts at twelve
+            </h2>
+            <p className="mt-4 max-w-md text-[17px] leading-relaxed text-moss">
+              Ethiopian clocks count from sunrise, so six in the morning is twelve o’clock. Here is one day, told in both.
+            </p>
+            <ol className="mt-8 border-t border-line">
+              {DAY.map((item, i) => {
+                const open = i === moment;
+                return (
+                  <li key={item.title} className="border-b border-line">
+                    <button type="button" aria-expanded={open} onClick={() => setMoment(i)} className="grid min-h-[56px] w-full grid-cols-[4.2rem_1fr_auto] items-baseline gap-3 py-3.5 text-left transition-colors hover:text-pine-soft">
+                      <span className="tabular-nums">{clock(item.hour, item.minute)}</span>
+                      <span className="font-display text-[1.35rem] leading-snug">{item.title}</span>
+                      <span className="text-[15px] tabular-nums text-moss">{ethiopianClock(item.hour, item.minute)}</span>
+                    </button>
+                    <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+                      <div className={`overflow-hidden ${open ? '' : 'invisible'}`}>
+                        <p className="max-w-md pb-5 leading-relaxed text-moss lg:pl-[4.95rem]">{item.text}</p>
+                        <img src={item.image} alt="" loading="lazy" className="mb-6 aspect-[4/3] w-full bg-mist object-cover lg:hidden" />
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            <Link to="/amenities" className="link mt-8 inline-block py-2">
+              Dining, spa and pool hours
+            </Link>
+          </div>
+          <div className="relative hidden min-h-[640px] overflow-hidden bg-mist lg:block" aria-hidden>
+            {DAY.map((item, i) => (
+              <img
+                key={item.title}
+                src={item.image}
+                alt=""
+                loading="lazy"
+                className="absolute inset-0 h-full w-full object-cover transition-[clip-path] duration-700 ease-[cubic-bezier(.7,0,.2,1)]"
+                style={{ clipPath: i <= moment ? 'inset(0)' : 'inset(100% 0 0 0)' }}
+              />
+            ))}
           </div>
         </div>
       </section>
 
-      {/* 2. FEATURED ROOMS & SUITES */}
-      <section className="py-20 max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="text-center max-w-2xl mx-auto mb-14">
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-stone-900 mb-4">
-            Rooms and suites
+      {/* Getting here */}
+      <section aria-labelledby="way" className="bg-mist">
+        <div className="mx-auto max-w-[1360px] px-5 py-20 sm:px-10 sm:py-24">
+          <h2 id="way" className="scroll-mt-28 max-w-lg text-4xl leading-[1.1] sm:text-[2.75rem]">
+            Off the plane, in your room
           </h2>
-          <p className="text-sm text-stone-600 leading-relaxed">
-            Pick the room that suits your trip. Every room has fast Wi-Fi and room service from your phone.
-          </p>
-        </div>
-
-        {loadingRooms ? (
-          <LoadingCards cards={3} label="Loading rooms" />
-        ) : roomsError ? (
-          <ErrorState message={roomsError} onRetry={loadRooms} />
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {featuredRooms.slice(0, 6).map((room) => (
-              <div
-                key={room._id}
-                className="bg-white rounded-xl overflow-hidden border border-stone-200 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col group"
-              >
-                {/* Image */}
-                <div className="relative h-64 overflow-hidden bg-stone-100">
-                  <img
-                    src={room.images?.[0] || 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80'}
-                    alt={room.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute top-3 right-3 bg-stone-900/80 backdrop-blur-xs text-white text-xs font-semibold px-2.5 py-1 rounded border border-stone-700">
-                    {room.mealPlan}
-                  </div>
-                </div>
-
-                {/* Body */}
-                <div className="p-6 flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-stone-500 mb-2">
-                      <span className="flex items-center space-x-1">
-                        <Users className="w-3.5 h-3.5 text-stone-400" />
-                        <span>Up to {room.maxOccupancy} {room.maxOccupancy === 1 ? 'guest' : 'guests'}</span>
-                      </span>
-                      <span className="flex items-center space-x-1">
-                        <Bed className="w-3.5 h-3.5 text-stone-400" />
-                        <span>{room.bedType}</span>
-                      </span>
-                    </div>
-
-                    <h3 className="font-serif text-xl font-bold text-stone-900 group-hover:text-gold transition-colors">
-                      {room.name}
-                    </h3>
-                    <p className="text-sm text-stone-600 mt-2 line-clamp-2 leading-relaxed">
-                      {room.shortDescription}
-                    </p>
-
-                    {/* Amenity tags */}
-                    <div className="flex flex-wrap gap-1.5 mt-4">
-                      {room.amenities?.slice(0, 3).map((a: string) => (
-                        <span
-                          key={a}
-                          className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 rounded font-medium"
-                        >
-                          {a}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Pricing and Select CTA */}
-                  <div className="pt-6 mt-6 border-t border-stone-100 flex items-center justify-between">
-                    <div>
-                      <span className="block text-xs text-stone-400 font-semibold">
-                        Starting from
-                      </span>
-                      <span className="text-lg font-bold text-stone-900 font-serif">
-                        {formatPrice(room.basePrice)}
-                      </span>
-                      <span className="text-xs text-stone-500"> / night</span>
-                    </div>
-
-                    <Link
-                      to={`/booking?roomType=${room._id}&checkIn=${checkInDate}&checkOut=${checkOutDate}&guests=${guests}`}
-                      className="inline-flex items-center space-x-1.5 bg-stone-900 hover:bg-stone-800 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-all shadow-xs"
-                    >
-                      <span>Choose</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-gold" />
-                    </Link>
-                  </div>
-                </div>
-              </div>
+          <ol className="mt-12 grid sm:mt-16 sm:grid-cols-[1fr_2fr_auto]">
+            {[
+              ['Bole International Airport', 'Free shuttle, every 30 minutes, day and night', '5 minutes'],
+              ['Grand View Hotel', 'Cameroon Street, Bole', '10 minutes'],
+              ['African Union headquarters', 'Ask reception for a car', '']
+            ].map(([name, text, next], i) => (
+              <li key={name} className="relative pb-10 pl-8 last:pb-0 sm:pb-0 sm:pl-0 sm:pt-9">
+                {next && <span aria-hidden className="absolute left-[7px] top-3 h-full w-px bg-pine sm:left-0 sm:top-[7px] sm:h-px sm:w-full" />}
+                <span aria-hidden className={`absolute left-0 top-1.5 h-[15px] w-[15px] rotate-45 border border-pine sm:top-0 ${i === 1 ? 'bg-lamp' : 'bg-mist'}`} />
+                {next && <span className="mb-2 block text-pine max-sm:absolute max-sm:bottom-2 max-sm:mb-0 sm:absolute sm:left-1/2 sm:-top-6">{next}</span>}
+                <h3 className="text-[1.35rem] leading-snug">{name}</h3>
+                <p className="mt-1 max-w-[16rem] text-moss max-sm:pb-6">{text}</p>
+              </li>
             ))}
-          </div>
-        )}
-
-        <div className="text-center mt-12">
-          <Link
-            to="/rooms"
-            className="inline-flex items-center space-x-2 text-stone-900 hover:text-gold text-sm font-semibold border-b-2 border-stone-900 hover:border-gold pb-1 transition-all"
-          >
-            <span>See all rooms</span>
-            <ArrowRight className="w-4 h-4" />
+          </ol>
+          <Link to="/contact" className="btn-line mt-12">
+            Arrange a pickup
           </Link>
         </div>
       </section>
-
-      {/* 3. WHY CHOOSE GRAND VIEW */}
-      <section className="py-20 bg-stone-900 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-white mb-4">
-              Why stay with us
-            </h2>
-            <p className="text-sm text-stone-400">
-              For business trips, embassy visits and holidays.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-            <div className="bg-stone-800/60 border border-stone-700/60 p-6 rounded-xl hover:border-gold/40 transition-colors">
-              <div className="w-12 h-12 rounded-lg bg-gold/15 border border-gold/30 flex items-center justify-center text-gold mb-5">
-                <Shield className="w-6 h-6" />
-              </div>
-              <h4 className="font-serif text-lg font-bold text-white mb-2">Diplomatic Security</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                24/7 dedicated surveillance, secure elevator floor access, and private vehicle escorts for peace of mind.
-              </p>
-            </div>
-
-            <div className="bg-stone-800/60 border border-stone-700/60 p-6 rounded-xl hover:border-gold/40 transition-colors">
-              <div className="w-12 h-12 rounded-lg bg-gold/15 border border-gold/30 flex items-center justify-center text-gold mb-5">
-                <Utensils className="w-6 h-6" />
-              </div>
-              <h4 className="font-serif text-lg font-bold text-white mb-2">Culinary Distinction</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                Authentic Ethiopian clay-pot delicacies and prime international dining, available round-the-clock for room service.
-              </p>
-            </div>
-
-            <div className="bg-stone-800/60 border border-stone-700/60 p-6 rounded-xl hover:border-gold/40 transition-colors">
-              <div className="w-12 h-12 rounded-lg bg-gold/15 border border-gold/30 flex items-center justify-center text-gold mb-5">
-                <Waves className="w-6 h-6" />
-              </div>
-              <h4 className="font-serif text-lg font-bold text-white mb-2">Wellness & Spa</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                Heated rooftop infinity pool overlooking Mount Entoto, botanical Finnish saunas, and rejuvenating holistic massage therapies.
-              </p>
-            </div>
-
-            <div className="bg-stone-800/60 border border-stone-700/60 p-6 rounded-xl hover:border-gold/40 transition-colors">
-              <div className="w-12 h-12 rounded-lg bg-gold/15 border border-gold/30 flex items-center justify-center text-gold mb-5">
-                <Car className="w-6 h-6" />
-              </div>
-              <h4 className="font-serif text-lg font-bold text-white mb-2">Seamless Airport Transit</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                Complimentary luxury shuttle every 30 minutes to and from Bole International Airport terminals.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. GUEST REVIEWS */}
-      <section className="py-20 max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="text-center max-w-2xl mx-auto mb-14">
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-stone-900 mb-3">
-            What guests say
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div className="bg-white p-7 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex text-amber-400 space-x-1 mb-4">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="w-4 h-4 fill-current" />
-                ))}
-              </div>
-              <p className="text-sm text-stone-700 italic leading-relaxed">
-                "The Presidential Suite was unmatched. From the private butler service to the panoramic rooftop views of Addis Ababa, everything was impeccably executed."
-              </p>
-            </div>
-            <div className="mt-6 pt-4 border-t border-stone-100">
-              <span className="block font-serif font-bold text-stone-900 text-sm">H.E. Fatoumata Diallo</span>
-              <span className="block text-xs text-stone-500">Diplomatic Envoy, African Union</span>
-            </div>
-          </div>
-
-          <div className="bg-white p-7 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex text-amber-400 space-x-1 mb-4">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="w-4 h-4 fill-current" />
-                ))}
-              </div>
-              <p className="text-sm text-stone-700 italic leading-relaxed">
-                "Online booking was seamless and instant. Checked in without delay, and the traditional coffee ceremony in the lobby was the best welcome after an international flight."
-              </p>
-            </div>
-            <div className="mt-6 pt-4 border-t border-stone-100">
-              <span className="block font-serif font-bold text-stone-900 text-sm">Jean-Luc Dupont</span>
-              <span className="block text-xs text-stone-500">Senior Director, TotalEnergies</span>
-            </div>
-          </div>
-
-          <div className="bg-white p-7 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex text-amber-400 space-x-1 mb-4">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="w-4 h-4 fill-current" />
-                ))}
-              </div>
-              <p className="text-sm text-stone-700 italic leading-relaxed">
-                "As a regular business traveler to Bole, Grand View has become my home away from home. The high-speed fiber Wi-Fi and executive lounge are top notch."
-              </p>
-            </div>
-            <div className="mt-6 pt-4 border-t border-stone-100">
-              <span className="block font-serif font-bold text-stone-900 text-sm">Abebe Kebede</span>
-              <span className="block text-xs text-stone-500">Executive VP, Ethiopian Aviation</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. LOCATION & CONTACT BANNER */}
-      <section className="bg-stone-100 py-16 border-t border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
-          <div>
-            <h2 className="font-serif text-3xl font-bold text-stone-900 mb-4">
-              Minutes from Bole airport
-            </h2>
-            <p className="text-sm text-stone-600 leading-relaxed mb-6">
-              Located on Cameroon Street in the Bole International Airport corridor, Grand View Hotel places you within 5 minutes of international terminals, foreign embassies, and the UNECA convention center.
-            </p>
-            <div className="space-y-2.5 text-xs text-stone-700">
-              <div className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>5 minutes to Bole International Airport (Terminal 1 & 2)</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>10 minutes to African Union Headquarters</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Complimentary 24/7 airport transfers for all direct bookings</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-xl border border-stone-200 shadow-sm">
-            <h4 className="font-serif text-lg font-bold text-stone-900 mb-2">Ready to book?</h4>
-            <p className="text-sm text-stone-500 mb-4">
-              Book online in a few minutes, or ask reception about groups and events. We are open 24 hours.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <Link
-                to="/booking"
-                className="flex-1 bg-stone-900 hover:bg-stone-800 text-gold-light py-2.5 px-4 rounded-lg font-semibold text-sm text-center border border-gold/40 transition-colors shadow-xs"
-              >
-                Book online
-              </Link>
-              <Link
-                to="/contact"
-                className="flex-1 bg-stone-50 hover:bg-stone-100 text-stone-800 py-2.5 px-4 rounded-lg font-semibold text-sm text-center border border-stone-300 transition-colors"
-              >
-                Contact us
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
+    </main>
   );
 };

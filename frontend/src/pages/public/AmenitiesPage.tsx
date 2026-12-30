@@ -1,132 +1,82 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Utensils, Waves, Sparkles, Coffee, Dumbbell, Car, ArrowRight } from 'lucide-react';
 
-export const AmenitiesPage: React.FC = () => {
-  const amenitiesList = [
-    {
-      id: 'dining',
-      title: 'Abyssinia Fine Dining & Terrace',
-      subtitle: 'Artisanal Ethiopian & Continental Gastronomy',
-      description: 'Under the direction of renowned executive chefs, Abyssinia presents slow-simmered regional specialities prepared in authentic volcanic clay pots, alongside prime 28-day aged charcoal-grilled steaks and fresh Lake Tana perch.',
-      hours: 'Open Daily: 06:30 - 23:00 (Room Service 24/7)',
-      image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80',
-      icon: Utensils
-    },
-    {
-      id: 'spa',
-      title: 'Zoma Botanical Wellness & Spa',
-      subtitle: 'Holistic Ethiopian Botanicals & Finnish Saunas',
-      description: 'An urban oasis of serenity. Unwind with aromatherapy body treatments infused with natural frankincense, myrrh, and organic beeswax, followed by Finnish wood saunas and eucalyptus steam baths.',
-      hours: 'Open Daily: 08:00 - 21:00',
-      image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
-      icon: Sparkles
-    },
-    {
-      id: 'pool',
-      title: 'Heated Rooftop Infinity Pool',
-      subtitle: '360° Panoramic Mountain & Skyline Views',
-      description: 'Suspended high above Bole with panoramic views of the Entoto mountain range. Enjoy year-round climate-controlled swimming paired with artisan cocktails and sunset tapas from the poolside bar.',
-      hours: 'Open Daily: 06:00 - 22:00',
-      image: 'https://images.unsplash.com/photo-1576013551627-0cc20b96c2a7?auto=format&fit=crop&w=1200&q=80',
-      icon: Waves
-    },
-    {
-      id: 'lounge',
-      title: '24/7 Diplomatic Executive Lounge',
-      subtitle: 'Private Meeting Salons & High-Speed Connectivity',
-      description: 'Exclusive to Club and Diplomatic Suite residents. Includes private boardroom facilities, complimentary high tea, afternoon hors d’oeuvres, and dedicated concierge secretarial services.',
-      hours: 'Open 24 Hours with Keycard Access',
-      image: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80',
-      icon: Coffee
-    },
-    {
-      id: 'fitness',
-      title: 'Technogym Fitness Studio',
-      subtitle: 'State-of-the-Art Cardio & Functional Training',
-      description: 'Equipped with the latest Technogym cardio consoles, free weights, Olympic lifting racks, and certified personal trainers on staff for customized private sessions.',
-      hours: 'Open 24 Hours for Hotel Residents',
-      image: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=1200&q=80',
-      icon: Dumbbell
-    },
-    {
-      id: 'transit',
-      title: 'Complimentary Airport Limousine Transfer',
-      subtitle: 'Seamless Terminal VIP Pick-up',
-      description: 'Enjoy effortless door-to-door transit between Bole International Airport and Grand View Hotel. Our fleet of executive vehicles departs every 30 minutes with dedicated baggage assistance.',
-      hours: 'Operates 24 Hours / 7 Days a Week',
-      image: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1200&q=80',
-      icon: Car
-    }
-  ];
+const photo = (id: string) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1400&q=75`;
 
-  return (
-    <div className="min-h-screen bg-stone-50 py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <h1 className="font-serif text-4xl sm:text-5xl font-bold text-stone-900 mb-4">
-            Dining, spa and pool
-          </h1>
-          <p className="text-sm text-stone-600 leading-relaxed">
-            Everything you can use during your stay, with opening hours.
-          </p>
-        </div>
+const PLACES = [
+  {
+    id: 'dining',
+    title: 'Abyssinia restaurant and terrace',
+    text: 'Regional Ethiopian dishes simmered in clay pots, steak aged for 28 days and grilled over charcoal, and fresh perch from Lake Tana.',
+    hours: ['06:30 to 23:00, every day', 'Room service day and night'],
+    image: photo('1517248135467-4c7edcad34c4')
+  },
+  {
+    id: 'pool',
+    title: 'Rooftop pool',
+    text: 'A heated pool on the roof, looking over Bole to the Entoto hills. The bar beside it serves drinks and small plates at sunset.',
+    hours: ['06:00 to 22:00, every day'],
+    image: photo('1576013551627-0cc20b96c2a7')
+  },
+  {
+    id: 'spa',
+    title: 'Zoma spa',
+    text: 'Body treatments with frankincense, myrrh and beeswax, then a Finnish wood sauna or a eucalyptus steam bath.',
+    hours: ['08:00 to 21:00, every day'],
+    image: photo('1540555700478-4be289fbecef')
+  },
+  {
+    id: 'lounge',
+    title: 'Executive lounge',
+    text: 'For guests in the suites: meeting rooms, high tea, afternoon snacks and someone to help with documents and calls.',
+    hours: ['Open day and night, with your key card'],
+    image: photo('1551632436-cbf8dd35adfa')
+  },
+  {
+    id: 'fitness',
+    title: 'Gym',
+    text: 'Technogym cardio machines, free weights and lifting racks. Personal trainers are on staff for private sessions.',
+    hours: ['Open day and night for hotel guests'],
+    image: photo('1534438327276-14e5300c3a48')
+  },
+  {
+    id: 'transit',
+    title: 'Airport shuttle',
+    text: 'A free ride between Bole International Airport and the hotel, with help for your bags.',
+    hours: ['Every 30 minutes, day and night'],
+    image: photo('1449965408869-eaa3f722e40d')
+  }
+];
 
-        <div className="space-y-8">
-          {amenitiesList.map((item, idx) => {
-            const Icon = item.icon;
-            const isReversed = idx % 2 === 1;
+export const AmenitiesPage: React.FC = () => (
+  <main className="mx-auto max-w-[1360px] px-5 pb-24 pt-12 sm:px-10 sm:pt-16">
+    <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">Dining, spa and pool</h1>
+    <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-moss">Everything you can use during your stay, and when it is open.</p>
 
-            return (
-              <div
-                key={item.id}
-                id={item.id}
-                className="grid scroll-mt-28 grid-cols-1 items-center gap-6 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-8 lg:grid-cols-12 lg:gap-10"
-              >
-                <div className={`lg:col-span-6 ${isReversed ? 'lg:order-2' : 'lg:order-1'}`}>
-                  <div className="relative h-60 sm:h-80 rounded-2xl overflow-hidden bg-stone-100 shadow-md">
-                    <img
-                      src={item.image}
-                      alt={item.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                </div>
+    <ul className="mt-12 grid gap-x-10 gap-y-16 sm:mt-16 lg:grid-cols-12 lg:gap-y-24">
+      {PLACES.map((place, i) => (
+        // Wide, then narrow and hanging lower: 7 + 5, 5 + 7, 7 + 5
+        <li key={place.id} id={place.id} className={`scroll-mt-28 ${[0, 3, 4].includes(i) ? 'lg:col-span-7' : 'lg:col-span-5'} ${i % 2 ? 'lg:pt-24' : ''}`}>
+          <img src={place.image} alt="" loading={i ? 'lazy' : 'eager'} className={`w-full bg-mist object-cover ${[0, 3, 4].includes(i) ? 'aspect-[3/2]' : 'aspect-[4/3] lg:aspect-[4/5]'}`} />
+          <h2 className="mt-5 text-[1.75rem] leading-tight">{place.title}</h2>
+          {place.hours.map((line) => (
+            <p key={line} className="mt-1 text-pine">
+              {line}
+            </p>
+          ))}
+          <p className="mt-3 max-w-lg leading-relaxed text-moss">{place.text}</p>
+        </li>
+      ))}
+    </ul>
 
-                <div className={`lg:col-span-6 space-y-4 ${isReversed ? 'lg:order-1' : 'lg:order-2'}`}>
-                  <div className="w-10 h-10 rounded-xl bg-gold/15 border border-gold/40 flex items-center justify-center text-gold">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-gold-dark block">
-                      {item.subtitle}
-                    </span>
-                    <h2 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900 mt-1">
-                      {item.title}
-                    </h2>
-                  </div>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    {item.description}
-                  </p>
-                  <div className="text-xs text-stone-500 font-medium pt-2">
-                    {item.hours}
-                  </div>
-                  <div className="pt-4">
-                    <Link
-                      to="/booking"
-                      className="inline-flex items-center space-x-2 bg-stone-900 hover:bg-stone-800 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-xs"
-                    >
-                      <span>Book your stay</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-gold" />
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+    <div className="mt-20 flex flex-wrap items-center gap-4 border-t border-line pt-10 sm:mt-28">
+      <p className="mr-auto font-display text-2xl sm:text-3xl">Come and see for yourself</p>
+      <Link to="/booking" className="btn">
+        Book a room
+      </Link>
+      <Link to="/contact" className="btn-line">
+        Ask a question
+      </Link>
     </div>
-  );
-};
+  </main>
+);

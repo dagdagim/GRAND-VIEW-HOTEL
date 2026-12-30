@@ -1,104 +1,47 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck, Award, Heart, ArrowRight } from 'lucide-react';
 
-export const AboutPage: React.FC = () => {
-  return (
-    <div className="min-h-screen bg-stone-50 py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8">
-        {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <h1 className="font-serif text-4xl sm:text-5xl font-bold text-stone-900 mb-4">
-            Thoughtful Hospitality in the Horn of Africa
-          </h1>
-          <p className="text-sm text-stone-600 leading-relaxed">
-            Founded with an enduring passion for authentic Ethiopian grace, Grand View Hotel & Suites blends contemporary architectural elegance with centuries-old traditions of warm welcome.
-          </p>
-        </div>
-
-        {/* Narrative Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center mb-20">
-          <div className="relative h-96 sm:h-[480px] rounded-3xl overflow-hidden shadow-xl">
-            <img
-              src="https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=1200&q=80"
-              alt="Grand View Architecture"
-              className="w-full h-full object-cover"
-            />
-          </div>
-
-          <div className="space-y-6">
-            <h2 className="font-serif text-3xl font-bold text-stone-900 leading-tight">
-              A Landmark Designed for Discerning Global Stays
-            </h2>
-
-            <p className="text-sm text-stone-600 leading-relaxed">
-              Situated prominently along Cameroon Street in Addis Ababa’s bustling Bole district, Grand View Hotel stands as a symbol of modern Ethiopian hospitality. Our property incorporates locally sourced acacia wood, hand-carved stone masonry, and panoramic double-glazed acoustic glass to insulate our guests in quiet luxury.
-            </p>
-
-            <p className="text-sm text-stone-600 leading-relaxed">
-              Whether welcoming heads of state for high-level summits, corporate executives on transit, or families exploring the cultural treasures of the National Museum and Entoto Park, our team is committed to making every stay an unforgettable memory.
-            </p>
-
-            <div className="grid grid-cols-2 gap-4 pt-4 border-t border-stone-200">
-              <div>
-                <span className="font-serif text-3xl font-bold text-stone-900 block">32</span>
-                <span className="text-xs text-stone-500">Luxury Residences & Suites</span>
-              </div>
-              <div>
-                <span className="font-serif text-3xl font-bold text-stone-900 block">5★</span>
-                <span className="text-xs text-stone-500">Hotel standard</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Values Banner */}
-        <div className="bg-stone-900 text-white rounded-3xl p-8 sm:p-12 mb-16">
-          <div className="text-center max-w-2xl mx-auto mb-10">
-            <h3 className="font-serif text-2xl sm:text-3xl font-bold mb-2">Our Guiding Pillars</h3>
-            <p className="text-sm text-stone-400">
-              Built on uncompromising standards of service, privacy, and genuine human warmth.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="bg-stone-800/60 p-6 rounded-2xl border border-stone-700/60">
-              <ShieldCheck className="w-8 h-8 text-gold mb-3" />
-              <h4 className="font-serif text-lg font-bold mb-2">Safety & Discretion</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                Diplomatic security standards, secure keycard elevator floors, and rigorous data privacy protections.
-              </p>
-            </div>
-
-            <div className="bg-stone-800/60 p-6 rounded-2xl border border-stone-700/60">
-              <Award className="w-8 h-8 text-gold mb-3" />
-              <h4 className="font-serif text-lg font-bold mb-2">Precision Operations</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                Clear bills, quick check-in and rooms that are inspected before every arrival.
-              </p>
-            </div>
-
-            <div className="bg-stone-800/60 p-6 rounded-2xl border border-stone-700/60">
-              <Heart className="w-8 h-8 text-gold mb-3" />
-              <h4 className="font-serif text-lg font-bold mb-2">Authentic Warmth</h4>
-              <p className="text-sm text-stone-400 leading-relaxed">
-                From our ceremonial welcoming coffee to personalized concierge attention, you are our esteemed guest.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* CTA */}
-        <div className="text-center">
-          <Link
-            to="/booking"
-            className="inline-flex items-center space-x-2 bg-stone-900 hover:bg-stone-800 text-white px-8 py-3.5 rounded-xl text-sm font-semibold transition-all shadow-md hover:shadow-lg"
-          >
-            <span>Book Your Stay at Grand View</span>
-            <ArrowRight className="w-4 h-4 text-gold" />
-          </Link>
-        </div>
-      </div>
+export const AboutPage: React.FC = () => (
+  <main>
+    <div className="mx-auto max-w-[1360px] px-5 pt-12 sm:px-10 sm:pt-16">
+      <h1 className="max-w-3xl text-[2.6rem] leading-[1.06] sm:text-6xl">A small hotel on Cameroon Street</h1>
     </div>
-  );
-};
+    <figure className="mt-10 sm:mt-14">
+      <img src="/hotel-model.webp" alt="Drawing of the hotel in the evening, with lit windows and the Entoto hills behind it" className="h-[52vh] min-h-[320px] w-full bg-pine-dark object-cover object-[72%_60%]" />
+      <figcaption className="mx-auto max-w-[1360px] px-5 pt-2 text-[15px] text-moss sm:px-10">The hotel as a model. The real building may differ in detail.</figcaption>
+    </figure>
+
+    <div className="mx-auto grid max-w-[1360px] gap-12 px-5 py-20 sm:px-10 sm:py-24 lg:grid-cols-[1.2fr_1fr] lg:gap-24">
+      <div className="max-w-2xl space-y-5 text-lg leading-relaxed">
+        <p className="font-display text-[1.7rem] leading-snug">
+          Thirty-two rooms on four floors, in the Bole district of Addis Ababa.
+        </p>
+        <p className="text-moss">
+          The house is finished in local acacia wood and hand-carved stone. The windows are double-glazed, so the street stays outside
+          and the view of the hills comes in.
+        </p>
+        <p className="text-moss">
+          Delegations stay here during summits, business travellers between flights, and families on their way to the National Museum
+          and Entoto Park.
+        </p>
+      </div>
+      <dl className="h-fit border-t border-line">
+        {[
+          ['Your welcome', 'Coffee when you arrive, and help with whatever you need after that.'],
+          ['Your room', 'Inspected before every arrival. Check-in is quick and the bill is clear.'],
+          ['Your privacy', 'The lift opens your floor only with your key card. We keep your details to ourselves.']
+        ].map(([title, text]) => (
+          <div key={title} className="border-b border-line py-5">
+            <dt className="font-display text-[1.35rem]">{title}</dt>
+            <dd className="mt-1 leading-relaxed text-moss">{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+    <div className="mx-auto max-w-[1360px] px-5 pb-24 sm:px-10">
+      <Link to="/rooms" className="btn">
+        See the rooms
+      </Link>
+    </div>
+  </main>
+);

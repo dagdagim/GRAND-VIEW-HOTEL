@@ -6,10 +6,10 @@ import { LoadingRows } from './PageStates';
 
 /** Menu and footer around every page of the public website. */
 export const PublicLayout: React.FC = () => (
-  <div className="flex min-h-screen flex-col">
+  <div className="site flex min-h-screen flex-col">
     <a
       href="#content"
-      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:shadow-lg"
+      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[3px] focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:shadow-lg"
     >
       Skip to content
     </a>

@@ -1,150 +1,119 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Calendar, Menu, X, Phone, Globe } from 'lucide-react';
-import { useCurrency } from '../../context/CurrencyContext';
+import { Menu, X } from 'lucide-react';
+import { useCurrency, type CurrencyCode } from '../../context/CurrencyContext';
+import { telHref, useHotelInfo } from '../../lib/hotel';
+import { useSky } from '../../lib/sky';
+import { SKIES } from '../../three/skies';
+
+const LINKS = [
+  { name: 'Rooms', path: '/rooms' },
+  { name: 'Dining', path: '/amenities#dining' },
+  { name: 'Spa and pool', path: '/amenities' },
+  { name: 'Offers', path: '/offers' },
+  { name: 'About', path: '/about' },
+  { name: 'Contact', path: '/contact' }
+];
 
 export const Navbar: React.FC = () => {
-  const location = useLocation();
+  const { pathname, hash } = useLocation();
   const { currency, setCurrency } = useCurrency();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const hotel = useHotelInfo();
+  const sky = useSky();
+  const [open, setOpen] = useState(false);
+  const [pastModel, setPastModel] = useState(false);
 
-  const navLinks = [
-    { name: 'Home', path: '/' },
-    { name: 'Rooms & Suites', path: '/rooms' },
-    { name: 'Amenities', path: '/amenities' },
-    { name: 'Dining', path: '/amenities#dining' },
-    { name: 'Special Offers', path: '/offers' },
-    { name: 'About', path: '/about' },
-    { name: 'Contact', path: '/contact' }
-  ];
+  // On the home page the menu lies over the 3D model, in a colour that suits the sky
+  const home = pathname === '/';
+  useEffect(() => {
+    if (!home) return;
+    const check = () => {
+      const model = document.getElementById('hotel-model');
+      setPastModel(!!model && model.getBoundingClientRect().bottom < 90);
+    };
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    return () => window.removeEventListener('scroll', check);
+  }, [home]);
+  useEffect(() => setOpen(false), [pathname, hash]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [open]);
 
-  const isActive = (path: string) => {
+  const clear = home && !pastModel && !open;
+  const isCurrent = (path: string) => {
     const [page, section] = path.split('#');
-    if (location.pathname !== page) return false;
-    // "Amenities" and "Dining" share a page; only one of them is the current one
-    return section ? location.hash === `#${section}` : page !== '/amenities' || location.hash !== '#dining';
+    // Dining is a part of the amenities page; only one of the two is the current one
+    return pathname === page && (page !== '/amenities' || (hash === '#dining') === (section === 'dining'));
   };
 
-  return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80 transition-all">
-      {/* Top micro bar for phone, currency, and PMS portal */}
-      <div className="bg-stone-900 text-stone-300 text-xs py-1.5 px-4 sm:px-8 border-b border-stone-800">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <span className="flex items-center space-x-1">
-              <Phone className="w-3 h-3 text-gold" />
-              <a href="tel:+251116678000" className="hover:text-white">+251 11 667 8000</a>
-            </span>
-            <span className="hidden md:inline text-stone-500">|</span>
-            <span className="hidden md:inline text-stone-400">Cameroon St, Bole, Addis Ababa</span>
-          </div>
-          <div className="flex items-center space-x-4">
-            {/* Currency Selector */}
-            <div className="flex items-center space-x-1">
-              <Globe className="w-3 h-3 text-stone-400" />
-              <select
-                aria-label="Show prices in"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as any)}
-                className="bg-stone-800 text-stone-200 text-xs rounded px-1.5 py-0.5 border border-stone-700 focus:outline-none focus:border-gold"
-              >
-                <option value="ETB">ETB (Br)</option>
-                <option value="USD">USD ($)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </div>
+  const currencyPicker = (
+    <select
+      aria-label="Show prices in"
+      value={currency}
+      onChange={(event) => setCurrency(event.target.value as CurrencyCode)}
+      className="min-h-[44px] cursor-pointer bg-transparent pr-1 text-[15px] [&>option]:text-ink"
+    >
+      <option value="ETB">ETB</option>
+      <option value="USD">USD</option>
+    </select>
+  );
 
-      {/* Main navigation header */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between">
-        {/* Brand Logo */}
-        <Link to="/" className="flex items-center space-x-3 group">
-          <div className="w-10 h-10 rounded-full bg-stone-900 border border-gold flex items-center justify-center text-gold font-serif font-bold text-xl shadow-xs group-hover:bg-stone-800 transition-colors">
-            G
-          </div>
-          <div>
-            <span className="block font-serif text-xl tracking-wider font-semibold text-stone-900 group-hover:text-gold transition-colors">
-              GRAND VIEW
-            </span>
-            <span className="block text-[11px] tracking-[0.25em] uppercase text-stone-500 -mt-1 font-medium">
-              Hotel & Suites
-            </span>
-          </div>
+  return (
+    <header
+      className={`${home ? 'fixed inset-x-0' : 'sticky'} top-0 z-40 transition-colors duration-300 ${clear ? '' : 'border-b border-line bg-white text-ink'}`}
+      style={clear ? { color: SKIES[sky].ink } : undefined}
+    >
+      <div className="mx-auto flex h-[72px] max-w-[1360px] items-center justify-between gap-6 px-5 sm:px-10">
+        <Link to="/" className="flex min-h-[44px] items-center font-display text-[22px] leading-none sm:text-2xl">
+          Grand View
+          <span className="sr-only"> Hotel, home page</span>
         </Link>
 
-        {/* Desktop Navigation Links */}
-        <nav className="hidden lg:flex items-center space-x-5 xl:space-x-7 whitespace-nowrap">
-          {navLinks.map((link) => (
+        <nav aria-label="Main" className="hidden items-center gap-7 lg:flex">
+          {LINKS.map((link) => (
             <Link
               key={link.name}
               to={link.path}
-              className={`text-sm font-medium transition-colors hover:text-gold ${
-                isActive(link.path)
-                  ? 'text-stone-900 font-semibold border-b-2 border-gold pb-0.5'
-                  : 'text-stone-600'
-              }`}
+              aria-current={isCurrent(link.path) ? 'page' : undefined}
+              className="py-2 text-[15px] decoration-lamp decoration-2 underline-offset-8 hover:underline aria-[current=page]:underline"
             >
               {link.name}
             </Link>
           ))}
         </nav>
 
-        {/* Primary CTA */}
-        <div className="hidden sm:flex items-center space-x-3">
-          <Link
-            to="/booking"
-            className="inline-flex items-center space-x-2 bg-stone-900 hover:bg-stone-800 text-gold-light px-5 py-2.5 rounded-lg text-sm font-semibold tracking-wide border border-gold/40 shadow-xs whitespace-nowrap hover:border-gold transition-all"
-          >
-            <Calendar className="w-4 h-4 text-gold" />
-            <span>Book your stay</span>
+        <div className="flex items-center gap-3 sm:gap-5">
+          <div className="hidden sm:block">{currencyPicker}</div>
+          <Link to="/booking" className={`btn !min-h-[44px] !px-5 !py-2 !text-[15px] ${clear ? 'hidden sm:inline-flex' : ''}`}>
+            Book a room
           </Link>
+          <button type="button" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen(!open)} className="-mr-2 flex h-11 w-11 items-center justify-center lg:hidden">
+            {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+          </button>
         </div>
-
-        {/* Mobile menu trigger */}
-        <button
-          type="button"
-          aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-          aria-expanded={mobileMenuOpen}
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="lg:hidden p-2 text-stone-700 hover:text-stone-900"
-        >
-          {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-        </button>
       </div>
 
-      {/* Mobile Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-stone-200 bg-white px-6 py-5 space-y-4 shadow-lg">
-          <nav className="flex flex-col space-y-3">
-            {navLinks.map((link) => (
-              <Link
-                key={link.name}
-                to={link.path}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`text-base font-medium py-1.5 ${
-                  isActive(link.path) ? 'text-gold font-bold' : 'text-stone-700'
-                }`}
-              >
+      {open && (
+        <div className="h-[calc(100dvh-72px)] overflow-y-auto border-t border-line bg-white px-5 pb-10 pt-4 sm:px-10 lg:hidden">
+          <nav aria-label="Main" className="flex flex-col">
+            {LINKS.map((link) => (
+              <Link key={link.name} to={link.path} onClick={() => setOpen(false)} aria-current={isCurrent(link.path) ? 'page' : undefined} className="border-b border-line py-4 font-display text-2xl aria-[current=page]:text-pine-soft">
                 {link.name}
               </Link>
             ))}
           </nav>
-          <div className="pt-3 border-t border-stone-100 flex flex-col space-y-2">
-            <Link
-              to="/booking"
-              onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center bg-stone-900 text-gold-light py-2.5 rounded-lg font-semibold text-sm border border-gold/40"
-            >
-              Book your stay
-            </Link>
-            <Link
-              to="/pms/dashboard"
-              onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center py-2 text-xs font-semibold text-stone-600 hover:text-stone-900"
-            >
-              Staff sign-in
-            </Link>
+          <Link to="/booking" onClick={() => setOpen(false)} className="btn mt-6 w-full">
+            Book a room
+          </Link>
+          <div className="mt-6 flex items-center justify-between text-moss">
+            <a href={telHref(hotel.phone)} className="py-2 text-ink">
+              {hotel.phone}
+            </a>
+            <span className="sm:hidden">{currencyPicker}</span>
           </div>
         </div>
       )}
