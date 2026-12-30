@@ -95,7 +95,7 @@ export const PmsHousekeepingPage: React.FC = () => {
   const counts = data?.counts || {};
   const toDo = ['DIRTY', 'ASSIGNED', 'CLEANING', 'INSPECTED'].reduce((total, name) => total + (counts[name] || 0), 0);
   // Requests already sent to housekeeping are in the task list below
-  const newRequests = (data?.guestRequests || []).filter((request: any) => !request.housekeepingTask);
+  const newRequests = (data?.guestRequests || []).filter((request: any) => !request.housekeepingTaskId);
   const field = (key: keyof typeof EMPTY_TASK) => ({
     value: form?.[key] || '',
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>

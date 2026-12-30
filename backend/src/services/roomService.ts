@@ -1,57 +1,75 @@
-import { Types } from 'mongoose';
-import { HousekeepingTask, IRoom, MaintenanceTicket, Reservation, Room } from '../models/index.js';
+import { and, asc, eq, gt, inArray, isNotNull, lt, ne, not, SQL } from 'drizzle-orm';
+import { db, housekeepingTasks, maintenanceTickets, reservations, Room, rooms } from '../db/index.js';
 import { addDays, hotelDay } from '../utils/hotelTime.js';
 import { newCode } from '../utils/codes.js';
-
-type Id = string | Types.ObjectId;
 
 /** An unpaid online booking keeps its room for this long while the guest pays. */
 const PAYMENT_HOLD_MINUTES = 60;
 
-/** Reservations that really keep a room: unpaid online bookings stop counting once their hold ends. */
-export const holdsRoom = () => ({
-  $nor: [
-    {
-      status: 'PENDING' as const,
-      paymentMethod: 'CHAPA' as const,
-      createdAt: { $lt: new Date(Date.now() - PAYMENT_HOLD_MINUTES * 60 * 1000) }
-    }
-  ]
-});
+export const ACTIVE_BOOKING: ('PENDING' | 'CONFIRMED' | 'CHECKED_IN')[] = ['PENDING', 'CONFIRMED', 'CHECKED_IN'];
+export const OPEN_REPAIR: ('OPEN' | 'ASSIGNED' | 'IN_PROGRESS')[] = ['OPEN', 'ASSIGNED', 'IN_PROGRESS'];
 
-export const isBlockedByMaintenance = async (roomId: Id): Promise<boolean> =>
-  !!(await MaintenanceTicket.exists({
-    room: roomId,
-    blockRoomFromBooking: true,
-    status: { $in: ['OPEN', 'ASSIGNED', 'IN_PROGRESS'] }
-  }));
+/** Bookings that really keep a room: unpaid online bookings stop counting once their hold ends. */
+export const holdsRoom = (): SQL =>
+  not(
+    and(
+      eq(reservations.status, 'PENDING'),
+      eq(reservations.paymentMethod, 'CHAPA'),
+      lt(reservations.createdAt, new Date(Date.now() - PAYMENT_HOLD_MINUTES * 60 * 1000))
+    )!
+  );
+
+/** Active bookings that need a room for at least one night between two days. */
+export const bookedBetween = (from: Date, to: Date, exceptReservationId?: string): SQL =>
+  and(
+    inArray(reservations.status, ACTIVE_BOOKING),
+    lt(reservations.checkInDate, to),
+    gt(reservations.checkOutDate, from),
+    exceptReservationId ? ne(reservations._id, exceptReservationId) : undefined,
+    holdsRoom()
+  )!;
+
+export const isBlockedByMaintenance = async (roomId: string): Promise<boolean> =>
+  (await db().$count(
+    maintenanceTickets,
+    and(
+      eq(maintenanceTickets.roomId, roomId),
+      eq(maintenanceTickets.blockRoomFromBooking, true),
+      inArray(maintenanceTickets.status, OPEN_REPAIR)
+    )
+  )) > 0;
 
 /** Status an empty room should have, from its cleanliness and open repairs. */
-export const emptyRoomStatus = async (room: IRoom): Promise<IRoom['status']> => {
-  if (await isBlockedByMaintenance(room._id as Types.ObjectId)) return 'MAINTENANCE';
+export const emptyRoomStatus = async (room: Pick<Room, '_id' | 'cleanStatus'>): Promise<Room['status']> => {
+  if (await isBlockedByMaintenance(room._id)) return 'MAINTENANCE';
   return room.cleanStatus === 'DIRTY' ? 'DIRTY' : 'AVAILABLE';
 };
 
 /** Make sure a dirty room is on the housekeeping list, without adding it twice. */
 export const queueCleaning = async (
-  roomId: Id,
+  roomId: string,
   taskType: 'DEPARTURE_CLEAN' | 'TOUCH_UP',
   notes: string
 ): Promise<void> => {
-  const open = await HousekeepingTask.exists({
-    room: roomId,
-    taskType: { $ne: 'TURNDOWN' },
-    stage: { $in: ['DIRTY', 'ASSIGNED', 'CLEANING'] }
-  });
-  if (open) return;
-  await HousekeepingTask.create({
-    taskNumber: newCode('HK'),
-    room: roomId,
-    taskType,
-    priority: taskType === 'DEPARTURE_CLEAN' ? 'HIGH' : 'MEDIUM',
-    stage: 'DIRTY',
-    notes
-  });
+  const open = await db().$count(
+    housekeepingTasks,
+    and(
+      eq(housekeepingTasks.roomId, roomId),
+      ne(housekeepingTasks.taskType, 'TURNDOWN'),
+      inArray(housekeepingTasks.stage, ['DIRTY', 'ASSIGNED', 'CLEANING'])
+    )
+  );
+  if (open > 0) return;
+  await db()
+    .insert(housekeepingTasks)
+    .values({
+      taskNumber: newCode('HK'),
+      roomId,
+      taskType,
+      priority: taskType === 'DEPARTURE_CLEAN' ? 'HIGH' : 'MEDIUM',
+      stage: 'DIRTY',
+      notes
+    });
 };
 
 /**
@@ -60,33 +78,35 @@ export const queueCleaning = async (
  */
 export const syncReservedRooms = async (): Promise<void> => {
   const today = hotelDay();
-  const [rooms, arrivals] = await Promise.all([
-    Room.find({ isActive: true, status: { $in: ['AVAILABLE', 'RESERVED'] } }),
-    Reservation.find({
-      status: { $in: ['CONFIRMED', 'PENDING'] },
-      assignedRoom: { $ne: null },
-      checkInDate: { $lt: addDays(today, 1) },
-      checkOutDate: { $gt: today },
-      ...holdsRoom()
-    })
-      .sort({ checkInDate: 1 })
-      .select('assignedRoom')
-  ]);
+  const emptyRooms = await db()
+    .select()
+    .from(rooms)
+    .where(and(eq(rooms.isActive, true), inArray(rooms.status, ['AVAILABLE', 'RESERVED'])));
+  const arrivals = await db()
+    .select({ _id: reservations._id, roomId: reservations.assignedRoomId })
+    .from(reservations)
+    .where(
+      and(
+        bookedBetween(today, addDays(today, 1)),
+        ne(reservations.status, 'CHECKED_IN'),
+        isNotNull(reservations.assignedRoomId)
+      )
+    )
+    .orderBy(asc(reservations.checkInDate));
 
-  const dueByRoom = new Map<string, Types.ObjectId>();
-  for (const arrival of arrivals) {
-    const key = String(arrival.assignedRoom);
-    if (!dueByRoom.has(key)) dueByRoom.set(key, arrival._id as Types.ObjectId);
+  const dueByRoom = new Map<string, string>();
+  for (const { _id, roomId } of arrivals) {
+    if (!dueByRoom.has(roomId!)) dueByRoom.set(roomId!, _id);
   }
 
-  for (const room of rooms) {
-    const due = dueByRoom.get(String(room._id));
+  for (const room of emptyRooms) {
+    const due = dueByRoom.get(room._id) ?? null;
     const status = room.cleanStatus === 'DIRTY' ? 'DIRTY' : due ? 'RESERVED' : 'AVAILABLE';
-    if (room.status === status && String(room.currentReservation || '') === String(due || '')) continue;
-    // The filter keeps this from undoing a check-in that happens at the same moment.
-    await Room.updateOne(
-      { _id: room._id, status: room.status },
-      due ? { $set: { status, currentReservation: due } } : { $set: { status }, $unset: { currentReservation: 1 } }
-    );
+    if (room.status === status && room.currentReservationId === due) continue;
+    // The status in the filter keeps this from undoing a check-in that happens at the same moment
+    await db()
+      .update(rooms)
+      .set({ status, currentReservationId: due })
+      .where(and(eq(rooms._id, room._id), eq(rooms.status, room.status)));
   }
 };

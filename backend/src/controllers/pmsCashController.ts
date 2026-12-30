@@ -1,5 +1,6 @@
 import { Response } from 'express';
-import { CashierShift, NightAudit } from '../models/index.js';
+import { and, desc, eq } from 'drizzle-orm';
+import { cashierShifts, db, isDuplicate, nightAudits } from '../db/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { shiftReport } from '../services/cashService.js';
 import { auditStatus, closeDay } from '../services/nightAuditService.js';
@@ -19,9 +20,12 @@ const readCash = (value: unknown, message: string): number => {
 
 const birr = (amount: number): string => `ETB ${Math.abs(amount).toLocaleString('en-US')}`;
 
+const findOpenShift = (req: AuthenticatedRequest) =>
+  db().query.cashierShifts.findFirst({ where: and(eq(cashierShifts.staffId, req.user!._id), eq(cashierShifts.status, 'OPEN')) });
+
 export const getMyShift = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const shift = await CashierShift.findOne({ staff: req.user?._id, status: 'OPEN' });
+    const shift = await findOpenShift(req);
     res.json({ report: shift ? await shiftReport(shift) : null });
   } catch (error) {
     sendError(res, error);
@@ -31,17 +35,15 @@ export const getMyShift = async (req: AuthenticatedRequest, res: Response): Prom
 export const openShift = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const openingCash = readCash(req.body.openingCash, 'Please count the cash in the drawer and enter it. Enter 0 if it is empty.');
-    if (await CashierShift.exists({ staff: req.user?._id, status: 'OPEN' })) {
-      throw new HttpError(409, 'You already have an open shift.');
-    }
-    let shift;
-    try {
-      shift = await CashierShift.create({ staff: req.user?._id, staffName: req.user?.name, openedAt: new Date(), openingCash });
-    } catch (error: any) {
-      if (error?.code === 11000) throw new HttpError(409, 'You already have an open shift.');
-      throw error;
-    }
-    await logAuditAction(req, 'OPEN_SHIFT', 'CashierShift', String(shift._id), `Opened a cashier shift with ${birr(openingCash)}`);
+    // The database allows one open shift per person
+    const [shift] = await db()
+      .insert(cashierShifts)
+      .values({ staffId: req.user!._id, staffName: req.user!.name, openedAt: new Date(), openingCash })
+      .returning()
+      .catch((error) => {
+        throw isDuplicate(error) ? new HttpError(409, 'You already have an open shift.') : error;
+      });
+    await logAuditAction(req, 'OPEN_SHIFT', 'CashierShift', shift._id, `Opened a cashier shift with ${birr(openingCash)}`);
     res.status(201).json({ message: 'Your shift is open.', report: await shiftReport(shift) });
   } catch (error) {
     sendError(res, error);
@@ -49,8 +51,8 @@ export const openShift = async (req: AuthenticatedRequest, res: Response): Promi
 };
 
 const findShift = async (req: AuthenticatedRequest) => {
-  const shift = await CashierShift.findById(req.params.id);
-  if (!shift || (!seesAll(req) && String(shift.staff) !== String(req.user?._id))) throw new HttpError(404, 'Shift not found.');
+  const shift = await db().query.cashierShifts.findFirst({ where: eq(cashierShifts._id, req.params.id) });
+  if (!shift || (!seesAll(req) && shift.staffId !== req.user?._id)) throw new HttpError(404, 'Shift not found.');
   return shift;
 };
 
@@ -62,8 +64,7 @@ export const closeShift = async (req: AuthenticatedRequest, res: Response): Prom
     const notes = String(req.body.notes || '').trim();
 
     const closedAt = new Date();
-    shift.closedAt = closedAt;
-    const { totals, expectedCash } = await shiftReport(shift);
+    const { totals, expectedCash } = await shiftReport({ ...shift, closedAt });
     const difference = round2(countedCash - expectedCash);
     if (difference !== 0 && !notes) {
       throw new HttpError(
@@ -73,21 +74,21 @@ export const closeShift = async (req: AuthenticatedRequest, res: Response): Prom
       );
     }
 
-    const closed = await CashierShift.findOneAndUpdate(
-      { _id: shift._id, status: 'OPEN' },
-      {
+    const [closed] = await db()
+      .update(cashierShifts)
+      .set({
         status: 'CLOSED',
         closedAt,
-        closedBy: req.user?._id,
+        closedById: req.user?._id,
         closedByName: req.user?.name,
         countedCash,
         expectedCash,
         difference,
-        notes: notes || undefined,
+        notes: notes || null,
         totals
-      },
-      { new: true }
-    );
+      })
+      .where(and(eq(cashierShifts._id, shift._id), eq(cashierShifts.status, 'OPEN')))
+      .returning();
     if (!closed) throw new HttpError(409, 'This shift is already closed.');
 
     const result = difference === 0 ? 'The cash matches' : `${birr(difference)} ${difference > 0 ? 'over' : 'short'}`;
@@ -95,7 +96,7 @@ export const closeShift = async (req: AuthenticatedRequest, res: Response): Prom
       req,
       'CLOSE_SHIFT',
       'CashierShift',
-      String(closed._id),
+      closed._id,
       `Closed the shift of ${closed.staffName}. Counted ${birr(countedCash)}, expected ${birr(expectedCash)}. ${result}.${notes ? ` ${notes}` : ''}`
     );
     res.json({ message: `The shift is closed. ${result}.`, report: await shiftReport(closed) });
@@ -108,13 +109,16 @@ export const listShifts = async (req: AuthenticatedRequest, res: Response): Prom
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = 20;
-    const filter = seesAll(req) ? {} : { staff: req.user?._id };
+    const filter = seesAll(req) ? undefined : eq(cashierShifts.staffId, req.user!._id);
     const [total, shifts] = await Promise.all([
-      CashierShift.countDocuments(filter),
-      CashierShift.find(filter)
-        .sort({ openedAt: -1 })
-        .skip((page - 1) * limit)
+      db().$count(cashierShifts, filter),
+      db()
+        .select()
+        .from(cashierShifts)
+        .where(filter)
+        .orderBy(desc(cashierShifts.openedAt))
         .limit(limit)
+        .offset((page - 1) * limit)
     ]);
     res.json({ total, page, pages: Math.max(1, Math.ceil(total / limit)), shifts });
   } catch (error) {
@@ -133,7 +137,7 @@ export const getShift = async (req: AuthenticatedRequest, res: Response): Promis
 /** The next day to close and the days closed before it. Sales figures only for those who see reports. */
 export const getNightAudit = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const [status, audits] = await Promise.all([auditStatus(), NightAudit.find().sort({ day: -1 }).limit(60)]);
+    const [status, audits] = await Promise.all([auditStatus(), db().select().from(nightAudits).orderBy(desc(nightAudits.day)).limit(60)]);
     const visible = (figures: Record<string, any>) => {
       if (seesAll(req)) return figures;
       const { sales, ...rest } = figures;
@@ -141,7 +145,7 @@ export const getNightAudit = async (req: AuthenticatedRequest, res: Response): P
     };
     res.json({
       next: { ...status, figures: visible(status.figures) },
-      closed: audits.map((audit) => ({ ...audit.toObject(), figures: visible(audit.figures) }))
+      closed: audits.map((audit) => ({ ...audit, figures: visible(audit.figures) }))
     });
   } catch (error) {
     sendError(res, error);
@@ -151,7 +155,7 @@ export const getNightAudit = async (req: AuthenticatedRequest, res: Response): P
 export const closeHotelDay = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const audit = await closeDay(req.body.day, req.user!, String(req.body.notes || '').trim() || undefined);
-    await logAuditAction(req, 'CLOSE_DAY', 'NightAudit', String(audit._id), `Night audit: closed ${dayKey(audit.day)}`);
+    await logAuditAction(req, 'CLOSE_DAY', 'NightAudit', audit._id, `Night audit: closed ${dayKey(audit.day)}`);
     res.status(201).json({ message: `${dayKey(audit.day)} is closed.` });
   } catch (error) {
     sendError(res, error);

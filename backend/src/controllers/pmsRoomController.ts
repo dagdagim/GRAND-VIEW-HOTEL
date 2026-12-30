@@ -1,5 +1,6 @@
 import { Response } from 'express';
-import { HousekeepingTask, Room, RoomType, Stay } from '../models/index.js';
+import { and, asc, eq, getTableColumns, inArray, ne } from 'drizzle-orm';
+import { contains, db, housekeepingTasks, Room, rooms, roomTypes, stays } from '../db/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { isBlockedByMaintenance, queueCleaning, syncReservedRooms } from '../services/roomService.js';
 import { HttpError, sendError } from '../utils/http.js';
@@ -8,24 +9,19 @@ export const listRooms = async (req: AuthenticatedRequest, res: Response): Promi
   try {
     await syncReservedRooms();
     const { floor, status, roomType, search } = req.query;
-    const filter: any = { isActive: true };
+    const found = await db().query.rooms.findMany({
+      where: and(
+        eq(rooms.isActive, true),
+        floor ? eq(rooms.floor, Number(floor)) : undefined,
+        status && status !== 'ALL' ? eq(rooms.status, status as Room['status']) : undefined,
+        roomType && roomType !== 'ALL' ? eq(rooms.roomTypeId, String(roomType)) : undefined,
+        search ? contains(rooms.roomNumber, String(search)) : undefined
+      ),
+      with: { roomType: true, currentStay: { with: { guest: true, reservation: true } } },
+      orderBy: [asc(rooms.floor), asc(rooms.roomNumber)]
+    });
 
-    if (floor) filter.floor = Number(floor);
-    if (status && status !== 'ALL') filter.status = status;
-    if (roomType && roomType !== 'ALL') filter.roomType = roomType;
-    if (search) {
-      filter.roomNumber = { $regex: search as string, $options: 'i' };
-    }
-
-    const rooms = await Room.find(filter)
-      .populate('roomType')
-      .populate({
-        path: 'currentStay',
-        populate: [{ path: 'guest' }, { path: 'reservation' }]
-      })
-      .sort({ floor: 1, roomNumber: 1 });
-
-    res.json({ rooms });
+    res.json({ rooms: found });
   } catch (error) {
     sendError(res, error);
   }
@@ -33,27 +29,20 @@ export const listRooms = async (req: AuthenticatedRequest, res: Response): Promi
 
 export const createRoom = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { roomNumber, floor, roomType, keyCardCode, isSmoking, notes } = req.body;
-
-    const existing = await Room.findOne({ roomNumber });
-    if (existing) {
-      res.status(400).json({ error: `Room ${roomNumber} already exists.` });
-      return;
+    const { floor, roomType, keyCardCode, isSmoking, notes } = req.body;
+    const roomNumber = String(req.body.roomNumber || '').trim();
+    if (!roomNumber || !Number.isInteger(Number(floor)) || !roomType) {
+      throw new HttpError(400, 'Please fill in the room number, floor and room type.');
+    }
+    if ((await db().$count(rooms, eq(rooms.roomNumber, roomNumber))) > 0) {
+      throw new HttpError(400, `Room ${roomNumber} already exists.`);
     }
 
-    const room = new Room({
-      roomNumber,
-      floor,
-      roomType,
-      keyCardCode,
-      isSmoking: !!isSmoking,
-      notes,
-      status: 'AVAILABLE',
-      cleanStatus: 'CLEAN'
-    });
-    await room.save();
-
-    await logAuditAction(req, 'CREATE_ROOM', 'Room', room._id.toString(), `Created Room ${room.roomNumber}`);
+    const [room] = await db()
+      .insert(rooms)
+      .values({ roomNumber, floor: Number(floor), roomTypeId: String(roomType), keyCardCode, isSmoking: !!isSmoking, notes })
+      .returning();
+    await logAuditAction(req, 'CREATE_ROOM', 'Room', room._id, `Created Room ${room.roomNumber}`);
 
     res.status(201).json({ message: 'Room created successfully', room });
   } catch (error) {
@@ -64,8 +53,9 @@ export const createRoom = async (req: AuthenticatedRequest, res: Response): Prom
 export const updateRoomStatus = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { status, cleanStatus, notes } = req.body;
-    const room = await Room.findById(req.params.id);
-    if (!room) throw new HttpError(404, 'Room not found.');
+    const current = await db().query.rooms.findFirst({ where: eq(rooms._id, req.params.id) });
+    if (!current) throw new HttpError(404, 'Room not found.');
+    const room = { ...current };
 
     const before = room.status;
     if (status && status !== before) {
@@ -73,36 +63,42 @@ export const updateRoomStatus = async (req: AuthenticatedRequest, res: Response)
       if (status === 'OCCUPIED' || status === 'RESERVED') {
         throw new HttpError(400, 'A room becomes occupied at check-in and reserved when a guest is due. Please use the front desk.');
       }
-      if (await Stay.exists({ room: room._id, status: 'IN_HOUSE' })) {
+      if ((await db().$count(stays, and(eq(stays.roomId, room._id), eq(stays.status, 'IN_HOUSE')))) > 0) {
         throw new HttpError(409, `A guest is staying in Room ${room.roomNumber}. Please check them out or move them first.`);
       }
-      if (status === 'AVAILABLE' && (await isBlockedByMaintenance(room._id as any))) {
+      if (status === 'AVAILABLE' && (await isBlockedByMaintenance(room._id))) {
         throw new HttpError(409, `Room ${room.roomNumber} still has an open repair. Please finish the repair first.`);
       }
       room.status = status;
-      room.currentStay = undefined;
+      room.currentStayId = null;
     }
     if (cleanStatus) room.cleanStatus = cleanStatus;
     if (status === 'AVAILABLE' && cleanStatus !== 'INSPECTED') room.cleanStatus = 'CLEAN';
     if (status === 'DIRTY') room.cleanStatus = 'DIRTY';
     if (!status && cleanStatus === 'DIRTY' && ['AVAILABLE', 'RESERVED'].includes(room.status)) room.status = 'DIRTY';
     if (notes !== undefined) room.notes = notes;
-    await room.save();
+    const saved = await db()
+      .update(rooms)
+      .set({ status: room.status, cleanStatus: room.cleanStatus, currentStayId: room.currentStayId, notes: room.notes })
+      // The status in the filter keeps this from undoing a check-in that happens at the same moment
+      .where(and(eq(rooms._id, room._id), eq(rooms.status, before)))
+      .returning();
+    if (saved.length === 0) throw new HttpError(409, `Room ${room.roomNumber} was changed a moment ago. Please refresh the page.`);
 
     // Keep the housekeeping list in step with the room
-    const openTasks = { room: room._id, taskType: { $ne: 'TURNDOWN' as const } };
+    const cleaningTasks = and(eq(housekeepingTasks.roomId, room._id), ne(housekeepingTasks.taskType, 'TURNDOWN'));
     if (status === 'CLEANING') {
-      await HousekeepingTask.updateMany(
-        { ...openTasks, stage: { $in: ['DIRTY', 'ASSIGNED'] } },
-        { stage: 'CLEANING', startedAt: new Date() }
-      );
+      await db()
+        .update(housekeepingTasks)
+        .set({ stage: 'CLEANING', startedAt: new Date() })
+        .where(and(cleaningTasks, inArray(housekeepingTasks.stage, ['DIRTY', 'ASSIGNED'])));
     } else if (room.cleanStatus === 'DIRTY' && (status || cleanStatus)) {
-      await queueCleaning(room._id as any, 'TOUCH_UP', 'Room marked dirty');
+      await queueCleaning(room._id, 'TOUCH_UP', 'Room marked dirty');
     } else if (room.cleanStatus === 'CLEAN' && (status || cleanStatus)) {
-      await HousekeepingTask.updateMany(
-        { ...openTasks, stage: { $ne: 'READY' } },
-        { stage: 'READY', completedAt: new Date() }
-      );
+      await db()
+        .update(housekeepingTasks)
+        .set({ stage: 'READY', completedAt: new Date() })
+        .where(and(cleaningTasks, ne(housekeepingTasks.stage, 'READY')));
     }
     await syncReservedRooms();
 
@@ -110,7 +106,7 @@ export const updateRoomStatus = async (req: AuthenticatedRequest, res: Response)
       req,
       'UPDATE_ROOM_STATUS',
       'Room',
-      String(room._id),
+      room._id,
       `Room ${room.roomNumber}: ${before} to ${room.status} (${room.cleanStatus})`
     );
     res.json({ message: `Room ${room.roomNumber} was updated.`, room });
@@ -121,8 +117,7 @@ export const updateRoomStatus = async (req: AuthenticatedRequest, res: Response)
 
 export const listRoomTypes = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const roomTypes = await RoomType.find().sort({ displayOrder: 1 });
-    res.json({ roomTypes });
+    res.json({ roomTypes: await db().select().from(roomTypes).orderBy(asc(roomTypes.displayOrder)) });
   } catch (error) {
     sendError(res, error);
   }
@@ -130,16 +125,13 @@ export const listRoomTypes = async (req: AuthenticatedRequest, res: Response): P
 
 export const updateRoomType = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const updateData = req.body;
+    const { _id, createdAt, updatedAt, ...columns } = getTableColumns(roomTypes);
+    const changes = Object.fromEntries(Object.entries(req.body).filter(([key, value]) => key in columns && value !== undefined));
+    if (Object.keys(changes).length === 0) throw new HttpError(400, 'Nothing was changed.');
 
-    const roomType = await RoomType.findByIdAndUpdate(id, updateData, { new: true });
-    if (!roomType) {
-      res.status(404).json({ error: 'Room type not found' });
-      return;
-    }
-
-    await logAuditAction(req, 'UPDATE_ROOM_TYPE', 'RoomType', roomType._id.toString(), `Updated room type ${roomType.name}`);
+    const [roomType] = await db().update(roomTypes).set(changes).where(eq(roomTypes._id, req.params.id)).returning();
+    if (!roomType) throw new HttpError(404, 'Room type not found.');
+    await logAuditAction(req, 'UPDATE_ROOM_TYPE', 'RoomType', roomType._id, `Updated room type ${roomType.name}`);
 
     res.json({ message: 'Room type updated', roomType });
   } catch (error) {

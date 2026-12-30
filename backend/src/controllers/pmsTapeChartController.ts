@@ -1,7 +1,8 @@
 import { Response } from 'express';
-import { Room, Reservation } from '../models/index.js';
+import { asc, eq } from 'drizzle-orm';
+import { db, reservations, rooms } from '../db/index.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
-import { holdsRoom, syncReservedRooms } from '../services/roomService.js';
+import { bookedBetween, syncReservedRooms } from '../services/roomService.js';
 import { addDays, dayKey, hotelDay, parseStayDate } from '../utils/hotelTime.js';
 import { sendError } from '../utils/http.js';
 
@@ -28,48 +29,30 @@ export const getTapeChartData = async (req: AuthenticatedRequest, res: Response)
       };
     });
 
-    // Fetch all active rooms
-    const rooms = await Room.find({ isActive: true })
-      .populate('roomType')
-      .sort({ floor: 1, roomNumber: 1 });
-
-    // Fetch reservations in range
-    const reservations = await Reservation.find({
-      status: { $in: ['CONFIRMED', 'CHECKED_IN', 'PENDING'] },
-      checkInDate: { $lt: endDate },
-      checkOutDate: { $gt: startDate },
-      ...holdsRoom()
-    })
-      .populate('guest')
-      .populate('roomType');
-
-    // Index reservations by assigned room ID
-    const reservationsByRoom: Record<string, any[]> = {};
-    const unassignedReservations: any[] = [];
-
-    for (const reservation of reservations) {
-      if (reservation.assignedRoom) {
-        (reservationsByRoom[String(reservation.assignedRoom)] ||= []).push(reservation);
-      } else {
-        unassignedReservations.push(reservation);
-      }
-    }
+    const [allRooms, bookings] = await Promise.all([
+      db().query.rooms.findMany({
+        where: eq(rooms.isActive, true),
+        with: { roomType: true },
+        orderBy: [asc(rooms.floor), asc(rooms.roomNumber)]
+      }),
+      db().query.reservations.findMany({ where: bookedBetween(startDate, endDate), with: { guest: true, roomType: true } })
+    ]);
 
     res.json({
       startDate: dayKey(startDate),
       endDate: dayKey(endDate),
       days: numDays,
       dateHeaders,
-      rooms: rooms.map(room => ({
+      rooms: allRooms.map((room) => ({
         _id: room._id,
         roomNumber: room.roomNumber,
         floor: room.floor,
         roomType: room.roomType,
         status: room.status,
         cleanStatus: room.cleanStatus,
-        bookings: reservationsByRoom[room._id.toString()] || []
+        bookings: bookings.filter((booking) => booking.assignedRoomId === room._id)
       })),
-      unassignedReservations
+      unassignedReservations: bookings.filter((booking) => !booking.assignedRoomId)
     });
   } catch (error) {
     sendError(res, error);

@@ -1,4 +1,5 @@
-import { CashierShift, ICashierShift, MethodTotal, Payment, Refund, RestaurantOrder } from '../models/index.js';
+import { and, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
+import { CashierShift, cashierShifts, db, MethodTotal, payments, refunds, restaurantOrders } from '../db/index.js';
 import { round2 } from '../utils/pricing.js';
 
 /** Money that came in or, as a minus, went back out. */
@@ -13,47 +14,64 @@ export interface MoneyMove {
   staffName?: string;
 }
 
-const nameOf = (guest: any): string | undefined => (guest ? `${guest.firstName} ${guest.lastName}` : undefined);
-
 /**
  * Every payment and refund between two moments, oldest first. Restaurant orders paid at the table
  * are included; orders charged to a room are not, because the guest pays those with the bill.
  */
-export const moneyMoves = async (from: Date, to: Date, staffId?: unknown): Promise<MoneyMove[]> => {
-  const when = { $gte: from, $lt: to };
-  const [payments, refunds, orders] = await Promise.all([
-    Payment.find({ status: { $in: ['PAID', 'REFUNDED'] }, paidAt: when, ...(staffId ? { processedBy: staffId as any } : {}) })
-      .populate('guest', 'firstName lastName')
-      .populate('processedBy', 'name')
-      .populate('reservation', 'bookingNumber'),
-    Refund.find({ refundedAt: when, ...(staffId ? { processedBy: staffId as any } : {}) })
-      .populate('guest', 'firstName lastName')
-      .populate('processedBy', 'name')
-      .populate('reservation', 'bookingNumber'),
-    RestaurantOrder.find({ status: 'PAID', chargedToRoom: false, paidAt: when, ...(staffId ? { paidTo: staffId as any } : {}) }).populate(
-      'paidTo',
-      'name'
-    )
+export const moneyMoves = async (from: Date, to: Date, staffId?: string): Promise<MoneyMove[]> => {
+  const who = {
+    guest: { columns: { fullName: true } },
+    processedBy: { columns: { _id: true, name: true } },
+    reservation: { columns: { bookingNumber: true } }
+  } as const;
+  const [paid, returned, orders] = await Promise.all([
+    db().query.payments.findMany({
+      where: and(
+        inArray(payments.status, ['PAID', 'REFUNDED']),
+        gte(payments.paidAt, from),
+        lt(payments.paidAt, to),
+        staffId ? eq(payments.processedById, staffId) : undefined
+      ),
+      with: who
+    }),
+    db().query.refunds.findMany({
+      where: and(
+        gte(refunds.refundedAt, from),
+        lt(refunds.refundedAt, to),
+        staffId ? eq(refunds.processedById, staffId) : undefined
+      ),
+      with: who
+    }),
+    db().query.restaurantOrders.findMany({
+      where: and(
+        eq(restaurantOrders.status, 'PAID'),
+        eq(restaurantOrders.chargedToRoom, false),
+        gte(restaurantOrders.paidAt, from),
+        lt(restaurantOrders.paidAt, to),
+        staffId ? eq(restaurantOrders.paidToId, staffId) : undefined
+      ),
+      with: { paidTo: { columns: { _id: true, name: true } } }
+    })
   ]);
 
-  const staff = (user: any) => ({ staffId: user ? String(user._id) : undefined, staffName: user?.name });
+  const staff = (user: { _id: string; name: string } | null) => ({ staffId: user?._id, staffName: user?.name });
   const moves: MoneyMove[] = [
-    ...payments.map((payment) => ({
+    ...paid.map((payment) => ({
       at: payment.paidAt!,
       kind: 'PAYMENT' as const,
       method: payment.paymentMethod,
       amount: payment.amount,
-      reference: `#${(payment.reservation as any)?.bookingNumber || payment.transactionId}`,
-      guestName: nameOf(payment.guest),
+      reference: `#${payment.reservation.bookingNumber}`,
+      guestName: payment.guest.fullName,
       ...staff(payment.processedBy)
     })),
-    ...refunds.map((refund) => ({
+    ...returned.map((refund) => ({
       at: refund.refundedAt,
       kind: 'REFUND' as const,
       method: refund.method,
       amount: -refund.amount,
-      reference: `#${(refund.reservation as any)?.bookingNumber || ''}`,
-      guestName: nameOf(refund.guest),
+      reference: `#${refund.reservation.bookingNumber}`,
+      guestName: refund.guest.fullName,
       ...staff(refund.processedBy)
     })),
     ...orders.map((order) => ({
@@ -80,8 +98,8 @@ export const totalsByMethod = (moves: MoneyMove[]): MethodTotal[] => {
 };
 
 /** A shift with its money. An open shift is counted up to now. */
-export const shiftReport = async (shift: ICashierShift) => {
-  const moves = await moneyMoves(shift.openedAt, shift.closedAt || new Date(), shift.staff);
+export const shiftReport = async (shift: CashierShift) => {
+  const moves = await moneyMoves(shift.openedAt, shift.closedAt || new Date(), shift.staffId);
   const totals = totalsByMethod(moves);
   const cash = totals.find((row) => row.method === 'CASH');
   const expectedCash = round2(shift.openingCash + (cash?.received || 0) - (cash?.refunded || 0));
@@ -92,14 +110,19 @@ export const shiftReport = async (shift: ICashierShift) => {
 export const cashOutsideShifts = async (moves: MoneyMove[]) => {
   const cash = moves.filter((move) => move.method === 'CASH');
   if (cash.length === 0) return [];
-  const shifts = await CashierShift.find({
-    openedAt: { $lte: cash[cash.length - 1].at },
-    $or: [{ status: 'OPEN' }, { closedAt: { $gte: cash[0].at } }]
-  });
+  const shifts = await db()
+    .select()
+    .from(cashierShifts)
+    .where(
+      and(
+        lte(cashierShifts.openedAt, cash[cash.length - 1].at),
+        or(eq(cashierShifts.status, 'OPEN'), gte(cashierShifts.closedAt, cash[0].at))
+      )
+    );
   const loose = new Map<string, { staffName: string; amount: number }>();
   for (const move of cash) {
     const covered = shifts.some(
-      (shift) => String(shift.staff) === move.staffId && shift.openedAt <= move.at && (!shift.closedAt || shift.closedAt >= move.at)
+      (shift) => shift.staffId === move.staffId && shift.openedAt <= move.at && (!shift.closedAt || shift.closedAt >= move.at)
     );
     if (covered) continue;
     const row = loose.get(move.staffId || '') || { staffName: move.staffName || 'Not known', amount: 0 };

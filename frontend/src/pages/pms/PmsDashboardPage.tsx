@@ -225,7 +225,7 @@ export const PmsDashboardPage: React.FC = () => {
                             </p>
                           )}
                         </div>
-                        {booking.stayRef && <RowLink to={`/pms/front-desk?checkout=${booking.stayRef}`}>Check out</RowLink>}
+                        {booking.stay && <RowLink to={`/pms/front-desk?checkout=${booking.stay._id}`}>Check out</RowLink>}
                       </li>
                     ))}
                   </ul>

@@ -65,7 +65,7 @@ const GuestProfile: React.FC<{ id: string | null; onClose: () => void }> = ({ id
             ].map(([label, value]) => (
               <div key={label} className="min-w-0">
                 <dt className="text-xs text-slate-500">{label}</dt>
-                <dd className="break-words font-semibold text-slate-900">{value === '' || value === undefined ? 'Not given' : value}</dd>
+                <dd className="break-words font-semibold text-slate-900">{value || value === 0 ? value : 'Not given'}</dd>
               </div>
             ))}
           </dl>

@@ -16,11 +16,19 @@ export const sendError = (res: Response, error: any): void => {
     res.status(error.statusCode).json({ error: error.message, ...error.extra });
     return;
   }
-  if (error?.name === 'CastError' || error?.name === 'ValidationError') {
+  // Codes that PostgreSQL gives: 22 is a value of the wrong kind, 23 one that breaks a rule of the table
+  const code = String(error?.cause?.code ?? error?.code ?? '');
+  if (code === '23505') {
+    res.status(409).json({ error: 'This is already in the system. Please refresh the page.' });
+    return;
+  }
+  if (/^2[23]\w{3}$/.test(code)) {
     res.status(400).json({ error: 'Some of the details sent are not valid. Please check them and try again.' });
     return;
   }
-  console.error('[Server Error]:', error);
+  // A failed query holds the values that were sent, so only the query and its reason are logged
+  if (error?.query) console.error('[Server Error]:', error.cause, '\nQuery:', error.query);
+  else console.error('[Server Error]:', error);
   res.status(500).json({ error: 'Something went wrong on the hotel server. Please try again.' });
 };
 
@@ -49,6 +57,3 @@ export const serverUrl = (): string => {
   if (process.env.NODE_ENV === 'production' || process.env.VERCEL) return PRODUCTION_SERVER_URL;
   return process.env.SERVER_URL || `http://localhost:${process.env.PORT || 5000}`;
 };
-
-/** Search text typed by a user, safe to use inside a regular expression. */
-export const searchRegex = (text: string): RegExp => new RegExp(text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');

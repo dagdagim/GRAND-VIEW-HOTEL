@@ -1,8 +1,7 @@
 import { randomInt } from 'node:crypto';
-import { Types } from 'mongoose';
-import { IReservation, IRoomType, Reservation } from '../models/index.js';
+import { eq } from 'drizzle-orm';
+import { changeRoomPlan, db, Reservation, reservations, RoomType } from '../db/index.js';
 import { AvailabilityService } from './availabilityService.js';
-import { holdsRoom } from './roomService.js';
 import { hotelDay, nightsBetween, parseStayDate } from '../utils/hotelTime.js';
 import { HttpError } from '../utils/http.js';
 import { getRates, priceOf } from '../utils/pricing.js';
@@ -10,7 +9,7 @@ import { getRates, priceOf } from '../utils/pricing.js';
 export const MAX_NIGHTS = 90;
 
 /** Refuse more guests than the room type can take. */
-export const assertFits = (roomType: IRoomType, adults: number, children: number): void => {
+export const assertFits = (roomType: RoomType, adults: number, children: number): void => {
   if (!(adults >= 1) || !(children >= 0)) throw new HttpError(400, 'Please enter the number of guests.');
   if (adults > roomType.maxAdults || adults + children > roomType.maxOccupancy) {
     throw new HttpError(
@@ -33,9 +32,9 @@ export const readStayDates = (checkIn: unknown, checkOut: unknown) => {
 };
 
 interface NewReservation {
-  source: IReservation['source'];
-  guestId: Types.ObjectId;
-  roomType: IRoomType;
+  source: Reservation['source'];
+  guestId: string;
+  roomType: RoomType;
   /** Leave out to take any free room of the type. */
   roomId?: string;
   checkInDate: Date;
@@ -43,7 +42,7 @@ interface NewReservation {
   adults: number;
   children: number;
   status: 'PENDING' | 'CONFIRMED';
-  paymentMethod: IReservation['paymentMethod'];
+  paymentMethod: Reservation['paymentMethod'];
   specialRequests?: string;
   arrivalTime?: string;
   promoCode?: string;
@@ -52,69 +51,43 @@ interface NewReservation {
 const newBookingNumber = async (): Promise<string> => {
   for (;;) {
     const bookingNumber = `GVH-${randomInt(1_000_000, 10_000_000)}`;
-    if (!(await Reservation.exists({ bookingNumber }))) return bookingNumber;
+    if ((await db().$count(reservations, eq(reservations.bookingNumber, bookingNumber))) === 0) return bookingNumber;
   }
 };
 
 /** Save a reservation on a free room, with prices worked out on the server. */
-export const createReservation = async (input: NewReservation): Promise<IReservation> => {
-  const { roomType, checkInDate, checkOutDate } = input;
+export const createReservation = async ({ roomType, roomId, ...input }: NewReservation): Promise<Reservation> => {
+  const { checkInDate, checkOutDate } = input;
   const nights = nightsBetween(checkInDate, checkOutDate);
   const price = priceOf(roomType.basePrice * nights, await getRates());
-  const soldOut = new HttpError(
-    409,
-    input.roomId
-      ? 'This room is already booked for these dates. Please choose another room.'
-      : 'Sorry, this room type has just been fully booked for your dates. Please choose another room or other dates.'
-  );
 
-  // Two people can book the last room at the same moment. After saving, the earlier booking keeps
-  // the room; the later one looks for another room and gives up when there is none.
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const roomId = input.roomId
-      ? (await AvailabilityService.isRoomAvailable(input.roomId, checkInDate, checkOutDate)) && input.roomId
-      : await AvailabilityService.findAvailableRoomForType(String(roomType._id), checkInDate, checkOutDate);
-    if (!roomId) throw soldOut;
+  // The room is looked for and taken in one go, so two people can never both get the last one
+  return changeRoomPlan(async () => {
+    const freeRoomId = roomId
+      ? (await AvailabilityService.isRoomAvailable(roomId, checkInDate, checkOutDate)) && roomId
+      : await AvailabilityService.findAvailableRoomForType(roomType._id, checkInDate, checkOutDate);
+    if (!freeRoomId) {
+      throw new HttpError(
+        409,
+        roomId
+          ? 'This room is already booked for these dates. Please choose another room.'
+          : 'Sorry, this room type has just been fully booked for your dates. Please choose another room or other dates.'
+      );
+    }
 
-    const reservation = await Reservation.create({
-      bookingNumber: await newBookingNumber(),
-      source: input.source,
-      guest: input.guestId,
-      roomType: roomType._id,
-      assignedRoom: roomId,
-      checkInDate,
-      checkOutDate,
-      nights,
-      adults: input.adults,
-      children: input.children,
-      status: input.status,
-      paymentStatus: 'PENDING',
-      paymentMethod: input.paymentMethod,
-      pricing: {
-        roomRatePerNight: roomType.basePrice,
-        subtotal: price.subtotal,
-        tax: price.tax,
-        serviceCharge: price.serviceCharge,
-        discount: 0,
-        total: price.total,
-        paidAmount: 0,
-        balance: price.total
-      },
-      specialRequests: input.specialRequests || undefined,
-      arrivalTime: input.arrivalTime,
-      promoCode: input.promoCode
-    });
-
-    const earlier = await Reservation.exists({
-      _id: { $lt: reservation._id },
-      assignedRoom: roomId,
-      status: { $in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
-      checkInDate: { $lt: checkOutDate },
-      checkOutDate: { $gt: checkInDate },
-      ...holdsRoom()
-    });
-    if (!earlier) return reservation;
-    await Reservation.deleteOne({ _id: reservation._id });
-  }
-  throw soldOut;
+    const [reservation] = await db()
+      .insert(reservations)
+      .values({
+        ...input,
+        bookingNumber: await newBookingNumber(),
+        roomTypeId: roomType._id,
+        assignedRoomId: freeRoomId,
+        nights,
+        paymentStatus: 'PENDING',
+        pricing: { roomRatePerNight: roomType.basePrice, ...price, discount: 0, paidAmount: 0, balance: price.total },
+        specialRequests: input.specialRequests || undefined
+      })
+      .returning();
+    return reservation;
+  });
 };

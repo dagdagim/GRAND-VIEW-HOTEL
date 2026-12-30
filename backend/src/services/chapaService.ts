@@ -1,8 +1,10 @@
 import axios from 'axios';
-import { AuditLog, Notification, Payment, Reservation, Stay } from '../models/index.js';
+import { and, eq } from 'drizzle-orm';
+import { auditLogs, changeRoomPlan, db, notifications, Payment, payments, reservations, stays } from '../db/index.js';
 import { AvailabilityService } from './availabilityService.js';
 import { EmailService } from './emailService.js';
 import { FolioService } from './folioService.js';
+import { PaymentService } from './paymentService.js';
 import { finishStay } from './stayService.js';
 
 export interface InitializeChapaParams {
@@ -148,11 +150,14 @@ export class ChapaService {
    */
   public static async verifyAndConfirmPayment(txRef: string): Promise<{
     verified: boolean;
-    reservation?: any;
-    payment?: any;
+    bookingNumber?: string;
+    payment?: Payment;
     message: string;
   }> {
-    const payment = await Payment.findOne({ transactionId: txRef, paymentMethod: 'CHAPA' });
+    const payment = await db().query.payments.findFirst({
+      where: and(eq(payments.transactionId, txRef.trim().toUpperCase()), eq(payments.paymentMethod, 'CHAPA')),
+      with: { reservation: { columns: { bookingNumber: true } } }
+    });
     if (!payment) return { verified: false, message: 'We could not find this payment.' };
 
     // A refunded payment was paid once, so it must not be recorded again
@@ -168,87 +173,74 @@ export class ChapaService {
         console.error(`[Chapa] ${txRef}: expected ${payment.currency} ${payment.amount}, got ${currency} ${data.amount}`);
         return { verified: false, message: 'The amount paid does not match the amount due. Please contact the hotel.' };
       }
-
-      const recorded = await Payment.findOneAndUpdate(
-        { _id: payment._id, status: { $nin: ['PAID', 'REFUNDED'] } },
-        {
-          $set: {
-            status: 'PAID',
-            paidAt: new Date(),
-            providerReference: data.reference || txRef,
-            metadata: { ...(payment.metadata || {}), chapa: data }
-          }
-        },
-        { new: true }
-      );
-      // Null means another request recorded it a moment ago and is sending the messages
-      if (recorded) await this.afterFirstConfirmation(recorded);
+      await this.recordFirstConfirmation(payment, data);
     }
-
-    return {
-      verified: true,
-      payment: await Payment.findById(payment._id),
-      reservation: await Reservation.findById(payment.reservation).populate('roomType guest assignedRoom'),
-      message: 'Payment confirmed.'
-    };
+    return { verified: true, payment, bookingNumber: payment.reservation.bookingNumber, message: 'Payment confirmed.' };
   }
 
-  private static async afterFirstConfirmation(payment: any): Promise<void> {
-    await FolioService.recalculateFolio(payment.folio);
-    const reservation: any = await Reservation.findById(payment.reservation).populate('roomType guest assignedRoom');
+  private static async recordFirstConfirmation(payment: Payment, data: any): Promise<void> {
     const isCheckout = !!payment.metadata?.isCheckout;
-    let note = '';
+    const newlyConfirmed = await changeRoomPlan(async () => {
+      const recorded = await PaymentService.markPaid(payment, {
+        providerReference: data.reference || payment.transactionId,
+        metadata: { ...payment.metadata, chapa: data }
+      });
+      // Another request recorded it a moment ago and is sending the messages
+      if (!recorded) return false;
 
-    if (reservation && !isCheckout) {
-      reservation.paymentMethod = 'CHAPA';
-      if (reservation.status === 'PENDING') {
-        reservation.status = 'CONFIRMED';
+      const folio = await FolioService.recalculateFolio(payment.folioId);
+      const booking = eq(reservations._id, payment.reservationId);
+      const reservation = (await db().query.reservations.findFirst({ where: booking }))!;
+      const { status, assignedRoomId, checkInDate, checkOutDate } = reservation;
+      let note = '';
+
+      if (isCheckout) {
+        const stay = await db().query.stays.findFirst({ where: eq(stays.reservationId, payment.reservationId) });
+        if (stay && folio.balance <= 0) await finishStay(stay._id);
+      } else if (status === 'PENDING') {
         // A late payment can arrive after the hold ended and the room was given to someone else
-        const { checkInDate, checkOutDate, assignedRoom } = reservation;
-        const stillFree =
-          assignedRoom &&
-          (await AvailabilityService.isRoomAvailable(
-            String(assignedRoom._id),
-            checkInDate,
-            checkOutDate,
-            String(reservation._id)
-          ));
-        if (!stillFree) {
-          reservation.assignedRoom =
-            (await AvailabilityService.findAvailableRoomForType(
-              String(reservation.roomType._id),
-              checkInDate,
-              checkOutDate
-            )) || undefined;
-          if (!reservation.assignedRoom) note = ' No room of this type is free: please assign a room by hand.';
+        const isFree =
+          assignedRoomId && (await AvailabilityService.isRoomAvailable(assignedRoomId, checkInDate, checkOutDate, reservation._id));
+        const roomId = isFree
+          ? assignedRoomId
+          : await AvailabilityService.findAvailableRoomForType(reservation.roomTypeId, checkInDate, checkOutDate, reservation._id);
+        if (!roomId) note = ' No room of this type is free: please assign a room by hand.';
+        await db().update(reservations).set({ status: 'CONFIRMED', paymentMethod: 'CHAPA', assignedRoomId: roomId }).where(booking);
+      } else {
+        if (status === 'CANCELLED' || status === 'NO_SHOW') {
+          note = ' This booking had already ended: please refund the payment on the Billing page.';
         }
-      } else if (reservation.status === 'CANCELLED' || reservation.status === 'NO_SHOW') {
-        note = ' This booking had already ended: please refund the payment on the Billing page.';
+        await db().update(reservations).set({ paymentMethod: 'CHAPA' }).where(booking);
       }
-      await reservation.save();
-    }
 
-    await Notification.create({
-      title: isCheckout ? 'Check-out payment received' : 'Online payment received',
-      message: `ETB ${payment.amount.toLocaleString('en-US')} was paid with Chapa for booking #${reservation?.bookingNumber}.${note}`,
-      type: 'PAYMENT_RECEIVED',
-      referenceId: String(payment.reservation),
-      referenceModel: 'Reservation',
-      targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST', 'ACCOUNTANT']
-    });
-    await AuditLog.create({
-      userName: 'Chapa',
-      action: 'PAYMENT_RECEIVED',
-      resource: 'Payment',
-      resourceId: String(payment._id),
-      details: `Chapa confirmed ETB ${payment.amount} (ref ${payment.transactionId})`
+      await db()
+        .insert(notifications)
+        .values({
+          title: isCheckout ? 'Check-out payment received' : 'Online payment received',
+          message: `ETB ${payment.amount.toLocaleString('en-US')} was paid with Chapa for booking #${reservation.bookingNumber}.${note}`,
+          type: 'PAYMENT_RECEIVED',
+          referenceId: payment.reservationId,
+          referenceModel: 'Reservation',
+          targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST', 'ACCOUNTANT']
+        });
+      await db()
+        .insert(auditLogs)
+        .values({
+          userName: 'Chapa',
+          action: 'PAYMENT_RECEIVED',
+          resource: 'Payment',
+          resourceId: payment._id,
+          details: `Chapa confirmed ETB ${payment.amount} (ref ${payment.transactionId})`
+        });
+      return true;
     });
 
-    if (isCheckout) {
-      const stay = await Stay.findById(payment.metadata.stayId);
-      const folio = await FolioService.recalculateFolio(payment.folio);
-      if (stay && folio.balance <= 0) await finishStay(stay);
-    } else if (reservation?.status === 'CONFIRMED') {
+    if (!newlyConfirmed || isCheckout) return;
+    const reservation = await db().query.reservations.findFirst({
+      where: eq(reservations._id, payment.reservationId),
+      with: { guest: true, roomType: true }
+    });
+    if (reservation?.status === 'CONFIRMED') {
       await EmailService.sendBookingConfirmation(reservation, reservation.guest, reservation.roomType);
     }
   }

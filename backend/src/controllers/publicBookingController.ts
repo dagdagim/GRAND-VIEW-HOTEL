@@ -1,17 +1,18 @@
 import { Request, Response } from 'express';
-import { Guest, HotelSettings, Notification, Reservation, Room, RoomType } from '../models/index.js';
+import { and, asc, desc, eq } from 'drizzle-orm';
+import { changeRoomPlan, db, guests, notifications, reservations, rooms, roomTypes } from '../db/index.js';
 import { AvailabilityService } from '../services/availabilityService.js';
 import { EmailService } from '../services/emailService.js';
 import { FolioService } from '../services/folioService.js';
+import { getSettings } from '../services/settingsService.js';
 import { assertFits, createReservation, readStayDates } from '../services/reservationService.js';
 import { startBookingPayment } from './chapaController.js';
 import { HttpError, sendError } from '../utils/http.js';
 
 export const getHotelInfo = async (req: Request, res: Response): Promise<void> => {
   try {
-    const settings = (await HotelSettings.findOne()) || (await HotelSettings.create({}));
     // The Wi-Fi password is for checked-in guests only
-    const { wifiSsid, wifiPassword, ...publicSettings } = settings.toObject();
+    const { wifiSsid, wifiPassword, ...publicSettings } = await getSettings();
     res.json({ settings: publicSettings });
   } catch (error) {
     sendError(res, error);
@@ -20,21 +21,25 @@ export const getHotelInfo = async (req: Request, res: Response): Promise<void> =
 
 export const getRoomTypes = async (req: Request, res: Response): Promise<void> => {
   try {
-    const [roomTypes, rooms] = await Promise.all([
-      RoomType.find({ isActive: true }).sort({ displayOrder: 1 }).lean(),
-      Room.find({ isActive: true }).select('floor roomNumber roomType').sort({ roomNumber: 1 }).lean()
+    const [types, allRooms] = await Promise.all([
+      db().select().from(roomTypes).where(eq(roomTypes.isActive, true)).orderBy(asc(roomTypes.displayOrder)),
+      db()
+        .select({ floor: rooms.floor, roomTypeId: rooms.roomTypeId })
+        .from(rooms)
+        .where(eq(rooms.isActive, true))
+        .orderBy(asc(rooms.roomNumber))
     ]);
     // Where each room sits in the building, for the 3D model on the website. Says nothing about who is staying.
     const roomsOnFloor = new Map<number, number>();
-    const places = rooms.map((room) => {
+    const places = allRooms.map((room) => {
       const spot = (roomsOnFloor.get(room.floor) || 0) + 1;
       roomsOnFloor.set(room.floor, spot);
-      return { roomType: String(room.roomType), floor: room.floor, spot };
+      return { roomTypeId: room.roomTypeId, floor: room.floor, spot };
     });
     res.json({
-      roomTypes: roomTypes.map((type) => ({
+      roomTypes: types.map((type) => ({
         ...type,
-        places: places.filter((place) => place.roomType === String(type._id)).map(({ floor, spot }) => ({ floor, spot }))
+        places: places.filter((place) => place.roomTypeId === type._id).map(({ floor, spot }) => ({ floor, spot }))
       }))
     });
   } catch (error) {
@@ -44,8 +49,7 @@ export const getRoomTypes = async (req: Request, res: Response): Promise<void> =
 
 export const getRoomTypeDetails = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { id } = req.params;
-    const roomType = await RoomType.findById(id);
+    const roomType = await db().query.roomTypes.findFirst({ where: eq(roomTypes._id, req.params.id) });
     if (!roomType) {
       res.status(404).json({ error: 'Room type not found' });
       return;
@@ -106,43 +110,47 @@ export const createBooking = async (req: Request, res: Response): Promise<void> 
     }
 
     const { checkInDate, checkOutDate } = readStayDates(req.body.checkInDate, req.body.checkOutDate);
-    const roomType = await RoomType.findOne({ _id: String(roomTypeId), isActive: true });
+    const roomType = await db().query.roomTypes.findFirst({
+      where: and(eq(roomTypes._id, String(roomTypeId)), eq(roomTypes.isActive, true))
+    });
     if (!roomType) throw new HttpError(404, 'This room type does not exist.');
 
     const adults = Math.max(1, Math.floor(Number(req.body.adults)) || 1);
     const children = Math.max(0, Math.floor(Number(req.body.children)) || 0);
     assertFits(roomType, adults, children);
 
-    let guest = await Guest.findOne({ email });
-    if (guest) {
-      guest.set({ firstName, lastName, phone });
-    } else {
-      guest = new Guest({ firstName, lastName, email, phone, nationality: text(guestInfo.nationality) || 'Ethiopian' });
-    }
-    await guest.save();
-
     const isChapa = paymentMethod === 'CHAPA';
-    const reservation = await createReservation({
-      source: 'WEBSITE',
-      guestId: guest._id as any,
-      roomType,
-      checkInDate,
-      checkOutDate,
-      adults,
-      children,
-      status: isChapa ? 'PENDING' : 'CONFIRMED',
-      paymentMethod,
-      specialRequests: text(specialRequests, 1000),
-      arrivalTime: text(arrivalTime, 10) || '14:00',
-      promoCode: text(promoCode, 40).toUpperCase() || undefined
+    const { reservation, guest } = await changeRoomPlan(async () => {
+      const known = await db().query.guests.findFirst({ where: eq(guests.email, email), orderBy: desc(guests.createdAt) });
+      const [person] = known
+        ? await db().update(guests).set({ firstName, lastName, phone }).where(eq(guests._id, known._id)).returning()
+        : await db()
+            .insert(guests)
+            .values({ firstName, lastName, email, phone, nationality: text(guestInfo.nationality) || 'Ethiopian' })
+            .returning();
+      const booking = await createReservation({
+        source: 'WEBSITE',
+        guestId: person._id,
+        roomType,
+        checkInDate,
+        checkOutDate,
+        adults,
+        children,
+        status: isChapa ? 'PENDING' : 'CONFIRMED',
+        paymentMethod,
+        specialRequests: text(specialRequests, 1000),
+        arrivalTime: text(arrivalTime, 10) || '14:00',
+        promoCode: text(promoCode, 40).toUpperCase() || undefined
+      });
+      await FolioService.ensureFolio(booking);
+      return { reservation: booking, guest: person };
     });
-    await FolioService.ensureFolio(reservation, reservation.assignedRoom);
 
     let session: { checkoutUrl?: string; txRef?: string } = {};
     let paymentError: string | undefined;
     if (isChapa) {
       try {
-        session = await startBookingPayment(req, await reservation.populate('guest'));
+        session = await startBookingPayment(req, reservation, guest);
       } catch (error: any) {
         console.error('[Chapa] Payment page failed for a new booking:', error.message);
         paymentError = 'Your room is held for one hour, but the payment page could not be opened. Please try the payment again.';
@@ -151,14 +159,16 @@ export const createBooking = async (req: Request, res: Response): Promise<void> 
       await EmailService.sendBookingConfirmation(reservation, guest, roomType);
     }
 
-    await Notification.create({
-      title: 'New online booking',
-      message: `Booking #${reservation.bookingNumber}: ${guest.fullName}, ${roomType.name}, ${reservation.nights} night${reservation.nights > 1 ? 's' : ''}. ${isChapa ? 'Waiting for online payment.' : 'Will pay at the hotel.'}${reservation.promoCode ? ` Offer asked for: ${reservation.promoCode}.` : ''}`,
-      type: 'NEW_ONLINE_BOOKING',
-      referenceId: String(reservation._id),
-      referenceModel: 'Reservation',
-      targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
-    });
+    await db()
+      .insert(notifications)
+      .values({
+        title: 'New online booking',
+        message: `Booking #${reservation.bookingNumber}: ${guest.fullName}, ${roomType.name}, ${reservation.nights} night${reservation.nights > 1 ? 's' : ''}. ${isChapa ? 'Waiting for online payment.' : 'Will pay at the hotel.'}${reservation.promoCode ? ` Offer asked for: ${reservation.promoCode}.` : ''}`,
+        type: 'NEW_ONLINE_BOOKING',
+        referenceId: reservation._id,
+        referenceModel: 'Reservation',
+        targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
+      });
 
     res.status(201).json({
       message: 'Booking created.',
@@ -174,15 +184,14 @@ export const createBooking = async (req: Request, res: Response): Promise<void> 
 /** What a guest sees for a booking number. Contact details are masked because anyone could type a number. */
 export const getBookingByNumber = async (req: Request, res: Response): Promise<void> => {
   try {
-    const reservation = await Reservation.findOne({ bookingNumber: req.params.bookingNumber.toUpperCase().trim() })
-      .populate('guest')
-      .populate('roomType')
-      .populate('assignedRoom');
+    const reservation = await db().query.reservations.findFirst({
+      where: eq(reservations.bookingNumber, req.params.bookingNumber.toUpperCase().trim()),
+      with: { guest: true, roomType: true }
+    });
     if (!reservation) throw new HttpError(404, 'We could not find a booking with this number.');
 
-    const guest = reservation.guest as any;
-    const roomType = reservation.roomType as any;
-    const [mailName = '', mailHost = ''] = String(guest?.email || '').split('@');
+    const { guest, roomType } = reservation;
+    const [mailName = '', mailHost = ''] = guest.email.split('@');
     const { bookingNumber, checkInDate, checkOutDate, nights, adults, children, status, paymentStatus, paymentMethod } = reservation;
 
     res.json({
@@ -203,11 +212,11 @@ export const getBookingByNumber = async (req: Request, res: Response): Promise<v
         paymentGatewayReference: reservation.paymentGatewayReference,
         createdAt: reservation.createdAt,
         guest: {
-          fullName: guest?.fullName,
+          fullName: guest.fullName,
           email: mailName ? `${mailName.slice(0, 2)}***@${mailHost}` : undefined,
-          phone: guest?.phone ? `*** ${String(guest.phone).slice(-3)}` : undefined
+          phone: guest.phone ? `*** ${guest.phone.slice(-3)}` : undefined
         },
-        roomType: roomType && {
+        roomType: {
           name: roomType.name,
           category: roomType.category,
           bedType: roomType.bedType,
@@ -232,12 +241,14 @@ export const sendContactMessage = async (req: Request, res: Response): Promise<v
     const message = text(req.body.message, 2000);
     if (!name || !email || !message) throw new HttpError(400, 'Please fill in your name, email and message.');
 
-    await Notification.create({
-      title: `Message from ${name}: ${text(req.body.subject, 80) || 'General Inquiry'}`,
-      message: `${message}\n\nReply to: ${email}${phone ? ` or ${phone}` : ''}`,
-      type: 'GUEST_MESSAGE',
-      targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
-    });
+    await db()
+      .insert(notifications)
+      .values({
+        title: `Message from ${name}: ${text(req.body.subject, 80) || 'General Inquiry'}`,
+        message: `${message}\n\nReply to: ${email}${phone ? ` or ${phone}` : ''}`,
+        type: 'GUEST_MESSAGE',
+        targetRoles: ['HOTEL_MANAGER', 'RECEPTIONIST']
+      });
     res.status(201).json({ message: 'Your message was sent to reception.' });
   } catch (error) {
     sendError(res, error);

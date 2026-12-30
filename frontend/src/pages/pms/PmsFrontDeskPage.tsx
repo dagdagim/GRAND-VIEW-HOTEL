@@ -230,7 +230,7 @@ export const PmsFrontDeskPage: React.FC = () => {
                   <div className="flex gap-1.5">
                     {['HOUSEKEEPING', 'AMENITIES'].includes(request.category) && (
                       <Button small variant="secondary" onClick={() => setDispatchRequest(request)}>
-                        {request.housekeepingTask ? 'Change' : 'Send to housekeeping'}
+                        {request.housekeepingTaskId ? 'Change' : 'Send to housekeeping'}
                       </Button>
                     )}
                     {request.category === 'MAINTENANCE' && (

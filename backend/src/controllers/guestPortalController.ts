@@ -1,237 +1,190 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { 
-  Room, 
-  Stay, 
-  Folio, 
-  Guest, 
-  MenuItem, 
-  RestaurantOrder, 
-  HotelSettings, 
-  HousekeepingTask, 
-  MaintenanceTicket,
-  GuestServiceRequest,
-  AuditLog,
-  Notification
-} from '../models/index.js';
+import { asc, desc, eq } from 'drizzle-orm';
+import {
+  auditLogs,
+  db,
+  guestServiceRequests,
+  housekeepingTasks,
+  maintenanceTickets,
+  menuItems,
+  NewNotification,
+  notifications,
+  orderItems,
+  restaurantOrders,
+  rooms,
+  Stay,
+  stays,
+  transaction
+} from '../db/index.js';
 import { jwtSecret } from '../config/secrets.js';
-import { FolioService } from '../services/folioService.js';
+import { findBill } from '../services/folioService.js';
+import { placeOrder } from '../services/orderService.js';
+import { getSettings } from '../services/settingsService.js';
 import { isPasscodeExpired, passcodeExpiry } from '../services/stayService.js';
 import { newCode } from '../utils/codes.js';
-import { sendError } from '../utils/http.js';
-import { getRates, priceOf } from '../utils/pricing.js';
+import { HttpError, sendError } from '../utils/http.js';
 
+const findGuestStay = (stayId: string) =>
+  db().query.stays.findFirst({
+    where: eq(stays._id, stayId),
+    with: { guest: true, room: true, roomType: true, folio: { columns: { _id: true } } }
+  });
+type GuestStay = NonNullable<Awaited<ReturnType<typeof findGuestStay>>>;
 
 export interface AuthenticatedGuestRequest extends Request {
-  guestSession?: {
-    stayId: string;
-    roomId: string;
-    roomNumber: string;
-    guestId: string;
-    folioId: string;
-  };
-  stay?: any;
-  room?: any;
+  /** Set by authenticateGuestSession, for every route behind it. */
+  stay?: GuestStay;
 }
 
-// Middleware to authenticate In-Room Guest Portal JWT
+const STAY_OVER = {
+  error: 'Your stay has concluded and room access has expired. Thank you for staying with Grand View Hotel.',
+  checkedOut: true
+};
+
+/** Only guests with a valid room session, and only while they are in house. */
 export const authenticateGuestSession = async (
-  req: AuthenticatedGuestRequest, 
-  res: Response, 
+  req: AuthenticatedGuestRequest,
+  res: Response,
   next: NextFunction
 ): Promise<void> => {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) {
+    res.status(401).json({ error: 'Guest portal authorization required. Please scan your room QR code or enter your passcode.' });
+    return;
+  }
+  let session: any;
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Guest portal authorization required. Please scan your room QR code or enter your passcode.' });
-      return;
-    }
+    session = jwt.verify(token, jwtSecret());
+  } catch {
+    session = null;
+  }
+  if (session?.type !== 'GUEST_ROOM_PORTAL' || !session.stayId) {
+    res.status(401).json({ error: 'Session expired or invalid. Please re-enter your room passcode.' });
+    return;
+  }
 
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, jwtSecret()) as any;
-
-    if (!decoded || decoded.type !== 'GUEST_ROOM_PORTAL' || !decoded.stayId) {
-      res.status(401).json({ error: 'Invalid guest session token.' });
-      return;
-    }
-
-    const stay = await Stay.findById(decoded.stayId)
-      .populate('guest')
-      .populate('room')
-      .populate('roomType');
-
+  try {
+    const stay = await findGuestStay(String(session.stayId));
     if (!stay) {
       res.status(401).json({ error: 'Stay record not found.' });
-      return;
-    }
-
-    // Passcode expiration check: check if guest has checked out or passcode expired
-    if (stay.status !== 'IN_HOUSE') {
-      res.status(401).json({ 
-        error: 'Your stay has concluded and room access has expired. Thank you for staying with Grand View Hotel.',
-        checkedOut: true
-      });
-      return;
-    }
-
-    if (isPasscodeExpired(stay)) {
-      res.status(401).json({ 
+    } else if (stay.status !== 'IN_HOUSE') {
+      res.status(401).json(STAY_OVER);
+    } else if (isPasscodeExpired(stay)) {
+      res.status(401).json({
         error: 'Your room access passcode has expired. Please contact reception to extend your access.',
         expired: true
       });
-      return;
+    } else {
+      req.stay = stay;
+      next();
     }
-
-    req.guestSession = decoded;
-    req.stay = stay;
-    req.room = stay.room;
-
-    next();
-  } catch (error: any) {
-    res.status(401).json({ error: 'Session expired or invalid. Please re-enter your room passcode.' });
+  } catch (error) {
+    sendError(res, error);
   }
 };
 
-// 1. Authenticate with Room Number + One-Time Passcode
+const describeGuest = ({ guest }: GuestStay) => ({
+  name: guest.fullName,
+  email: guest.email,
+  phone: guest.phone,
+  vipTier: guest.vipLevel
+});
+
+const describeStay = (stay: Stay) => ({
+  stayId: stay._id,
+  checkInTime: stay.checkInTime,
+  scheduledCheckOut: stay.scheduledCheckOut,
+  doNotDisturb: stay.doNotDisturb,
+  dayFinished: stay.dayFinished,
+  dayFinishedAt: stay.dayFinishedAt,
+  wakeUpCallTime: stay.wakeUpCallTime || '',
+  turndownRequested: stay.turndownRequested,
+  breakfastPreference: stay.breakfastPreference || '',
+  dayFinishedNotes: stay.dayFinishedNotes || ''
+});
+
+const notify = async (notification: NewNotification): Promise<void> => {
+  await db().insert(notifications).values(notification);
+};
+
+const logGuestAction = async (stay: GuestStay, action: string, resource: string, resourceId: string, details: string): Promise<void> => {
+  await db().insert(auditLogs).values({ userName: stay.guest.fullName, action, resource, resourceId, details });
+};
+
+type NewRequest = Pick<typeof guestServiceRequests.$inferInsert, 'category' | 'item' | 'priority' | 'specialInstructions'>;
+
+const saveRequest = async (stay: GuestStay, prefix: string, request: NewRequest) => {
+  const [saved] = await db()
+    .insert(guestServiceRequests)
+    .values({
+      ...request,
+      requestNumber: newCode(prefix),
+      stayId: stay._id,
+      roomId: stay.roomId,
+      roomNumber: stay.room.roomNumber,
+      guestId: stay.guestId,
+      guestName: stay.guest.fullName
+    })
+    .returning();
+  return saved;
+};
+
+/** Sign in with the room number and the passcode given at check-in. */
 export const loginRoomPortal = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { roomNumber, passcode } = req.body;
+    const roomNumber = String(req.body.roomNumber || '').trim();
+    const passcode = String(req.body.passcode || '').trim();
+    if (!roomNumber || !passcode) throw new HttpError(400, 'Room number and one-time passcode are required.');
 
-    if (!roomNumber || !passcode) {
-      res.status(400).json({ error: 'Room number and one-time passcode are required.' });
-      return;
+    const room = await db().query.rooms.findFirst({ where: eq(rooms.roomNumber, roomNumber) });
+    if (!room) throw new HttpError(404, `Room ${roomNumber} does not exist.`);
+    if (room.status !== 'OCCUPIED' || !room.currentStayId) {
+      throw new HttpError(400, `Room ${roomNumber} is not currently occupied. One-time passcodes are generated at front desk check-in.`);
     }
 
-    const cleanRoomNum = String(roomNumber).trim();
-    const cleanPasscode = String(passcode).trim();
-
-    const room = await Room.findOne({ roomNumber: cleanRoomNum }).populate('roomType');
-    if (!room) {
-      res.status(404).json({ error: `Room ${cleanRoomNum} does not exist.` });
-      return;
+    const stay = await findGuestStay(room.currentStayId);
+    if (stay?.status !== 'IN_HOUSE') throw new HttpError(401, 'No active in-house stay found for this room.');
+    if (!stay.guestAccessCode || stay.guestAccessCode !== passcode) {
+      throw new HttpError(401, 'Invalid room passcode. Please check your keycard sleeve or ask the front desk reception.');
     }
-
-    if (room.status !== 'OCCUPIED' || !room.currentStay) {
-      res.status(400).json({ 
-        error: `Room ${cleanRoomNum} is not currently occupied. One-time passcodes are generated at front desk check-in.` 
-      });
-      return;
-    }
-
-    const stay = await Stay.findById(room.currentStay)
-      .populate('guest')
-      .populate('room')
-      .populate('roomType');
-
-    if (!stay || stay.status !== 'IN_HOUSE') {
-      res.status(401).json({ error: 'No active in-house stay found for this room.' });
-      return;
-    }
-
-    // Verify passcode match
-    if (!stay.guestAccessCode || stay.guestAccessCode !== cleanPasscode) {
-      res.status(401).json({ error: 'Invalid room passcode. Please check your keycard sleeve or ask the front desk reception.' });
-      return;
-    }
-
-    // Verify expiration
     if (isPasscodeExpired(stay)) {
-      res.status(401).json({ error: 'This room passcode has expired. Please ask reception for a fresh access code.' });
-      return;
+      throw new HttpError(401, 'This room passcode has expired. Please ask reception for a fresh access code.');
     }
 
     // The session lasts as long as the room access; checking out ends it at once
-    const token = jwt.sign(
-      {
-        type: 'GUEST_ROOM_PORTAL',
-        stayId: stay._id.toString(),
-        roomId: room._id.toString(),
-        roomNumber: room.roomNumber,
-        guestId: stay.guest._id.toString(),
-        folioId: stay.folio?.toString()
-      },
-      jwtSecret(),
-      { expiresIn: Math.max(60, Math.floor((passcodeExpiry(stay.scheduledCheckOut).getTime() - Date.now()) / 1000)) }
-    );
-
+    const secondsLeft = Math.floor((passcodeExpiry(stay.scheduledCheckOut).getTime() - Date.now()) / 1000);
+    const token = jwt.sign({ type: 'GUEST_ROOM_PORTAL', stayId: stay._id, roomNumber }, jwtSecret(), {
+      expiresIn: Math.max(60, secondsLeft)
+    });
     res.json({
       status: 'success',
-      message: `Welcome to Room ${room.roomNumber}, ${(stay.guest as any)?.fullName || (stay.guest as any)?.name}!`,
+      message: `Welcome to Room ${roomNumber}, ${stay.guest.fullName}!`,
       token,
-      guest: {
-        name: (stay.guest as any)?.fullName || (stay.guest as any)?.name,
-        email: (stay.guest as any)?.email,
-        phone: (stay.guest as any)?.phone,
-        vipTier: (stay.guest as any)?.vipLevel || 'STANDARD'
-      },
-      stay: {
-        stayId: stay._id,
-        roomNumber: room.roomNumber,
-        roomTypeName: (stay.roomType as any)?.name || 'Luxury Suite',
-        checkInTime: stay.checkInTime,
-        scheduledCheckOut: stay.scheduledCheckOut,
-        doNotDisturb: stay.doNotDisturb || false,
-        dayFinished: stay.dayFinished || false,
-        dayFinishedAt: stay.dayFinishedAt || null,
-        wakeUpCallTime: stay.wakeUpCallTime || '',
-        turndownRequested: stay.turndownRequested || false,
-        breakfastPreference: stay.breakfastPreference || '',
-        dayFinishedNotes: stay.dayFinishedNotes || ''
-      }
+      guest: describeGuest(stay),
+      stay: { ...describeStay(stay), roomNumber, roomTypeName: stay.roomType.name }
     });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 2. Get Stay & Room Information
 export const getStayInfo = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const stay = req.stay;
-    const room = req.room;
-
-    if (!stay || stay.status !== 'IN_HOUSE') {
-      res.status(401).json({
-        error: 'Your stay has concluded and room access has expired. Thank you for staying with Grand View Hotel.',
-        checkedOut: true
-      });
-      return;
-    }
-
-    const settings = (await HotelSettings.findOne()) || new HotelSettings();
-
-    const roomNum = (room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
-    const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
-
+    const stay = req.stay!;
+    const settings = await getSettings();
     res.json({
       status: 'success',
       data: {
-        guest: {
-          name: guestName,
-          email: (stay.guest as any)?.email,
-          phone: (stay.guest as any)?.phone,
-          vipTier: (stay.guest as any)?.vipLevel || 'STANDARD'
-        },
+        guest: describeGuest(stay),
         room: {
-          roomNumber: roomNum,
-          floor: (room as any)?.floor || 1,
-          roomType: (stay.roomType as any)?.name || 'Luxury Suite',
-          description: (stay.roomType as any)?.description || 'Luxury in-room guest accommodations',
-          features: (stay.roomType as any)?.amenities || []
+          roomNumber: stay.room.roomNumber,
+          floor: stay.room.floor,
+          roomType: stay.roomType.name,
+          description: stay.roomType.description,
+          features: stay.roomType.amenities
         },
-        stay: {
-          stayId: stay._id,
-          status: stay.status,
-          checkInTime: stay.checkInTime,
-          scheduledCheckOut: stay.scheduledCheckOut,
-          doNotDisturb: stay.doNotDisturb || false,
-          dayFinished: stay.dayFinished || false,
-          dayFinishedAt: stay.dayFinishedAt || null,
-          wakeUpCallTime: stay.wakeUpCallTime || '',
-          turndownRequested: stay.turndownRequested || false,
-          breakfastPreference: stay.breakfastPreference || '',
-          dayFinishedNotes: stay.dayFinishedNotes || ''
-        },
+        stay: { ...describeStay(stay), status: stay.status },
         hotelInfo: {
           name: settings.hotelName,
           wifiSsid: settings.wifiSsid,
@@ -249,18 +202,15 @@ export const getStayInfo = async (req: AuthenticatedGuestRequest, res: Response)
   }
 };
 
-// 3. Toggle Do Not Disturb (DND)
 export const toggleDoNotDisturb = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const stay = req.stay;
-    stay.doNotDisturb = !stay.doNotDisturb;
-    await stay.save();
-
+    const doNotDisturb = !req.stay!.doNotDisturb;
+    await db().update(stays).set({ doNotDisturb }).where(eq(stays._id, req.stay!._id));
     res.json({
       status: 'success',
-      doNotDisturb: stay.doNotDisturb,
-      message: stay.doNotDisturb 
-        ? 'Do Not Disturb activated. Our staff will not knock or service your room until toggled off.' 
+      doNotDisturb,
+      message: doNotDisturb
+        ? 'Do Not Disturb activated. Our staff will not knock or service your room until toggled off.'
         : 'Do Not Disturb deactivated.'
     });
   } catch (error) {
@@ -268,173 +218,96 @@ export const toggleDoNotDisturb = async (req: AuthenticatedGuestRequest, res: Re
   }
 };
 
-// 4. In-Room Dining Menu Catalog
+/** The menu, grouped by category. */
 export const getInRoomMenu = async (req: Request, res: Response): Promise<void> => {
   try {
-    const items = await MenuItem.find({ isAvailable: true })
-      .populate('category')
-      .sort({ name: 1 });
-
-    // Group by category
-    const categories: Record<string, any[]> = {};
-    for (const item of items) {
-      const catName = (item.category as any)?.name || 'Specialties';
-      if (!categories[catName]) {
-        categories[catName] = [];
-      }
-      categories[catName].push(item);
-    }
-
-    res.json({
-      status: 'success',
-      totalItems: items.length,
-      categories
+    const items = await db().query.menuItems.findMany({
+      where: eq(menuItems.isAvailable, true),
+      with: { category: true },
+      orderBy: asc(menuItems.name)
     });
+    const categories: Record<string, typeof items> = {};
+    for (const item of items) (categories[item.category.name] ||= []).push(item);
+    res.json({ status: 'success', totalItems: items.length, categories });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 5. Place In-Room Dining Order (Charged to Room Folio)
+/** Order food to the room, on the room bill. */
 export const placeRoomServiceOrder = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const { items, notes } = req.body;
-    const stay = req.stay;
-
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      res.status(400).json({ error: 'Order must contain at least one item.' });
-      return;
-    }
-
-    // Validate and calculate totals securely against database prices
-    let subtotal = 0;
-    const populatedItems = [];
-
-    for (const item of items) {
-      const menuItem = await MenuItem.findById(item.menuItemId);
-      if (!menuItem) {
-        res.status(400).json({ error: `Menu item with ID ${item.menuItemId} not found.` });
-        return;
-      }
-      if (!menuItem.isAvailable) {
-        res.status(400).json({ error: `"${menuItem.name}" is currently sold out.` });
-        return;
-      }
-
-      const quantity = Math.min(20, Math.max(1, parseInt(item.quantity) || 1));
-      const itemSubtotal = menuItem.price * quantity;
-      subtotal += itemSubtotal;
-
-      populatedItems.push({
-        menuItem: menuItem._id,
-        name: menuItem.name,
-        quantity,
-        unitPrice: menuItem.price,
-        subtotal: itemSubtotal,
-        specialInstructions: item.specialInstructions || '',
-        preparationTimeMinutes: menuItem.preparationTimeMinutes || 20
+    const stay = req.stay!;
+    const { roomNumber } = stay.room;
+    const order = await transaction(async () => {
+      const placed = await placeOrder({
+        orderType: 'ROOM_SERVICE',
+        items: req.body.items,
+        notes: req.body.notes || `Room Service delivery to Room ${roomNumber}`,
+        roomNumber
       });
-    }
-
-    const price = priceOf(subtotal, await getRates());
-    const orderNumber = newCode('ORD');
-
-    // Calculate total kitchen preparation time based on food items
-    const maxFoodPrepTime = Math.max(...populatedItems.map(i => i.preparationTimeMinutes || 20), 15);
-
-    const roomNum = (stay.room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
-    const roomId = (stay.room as any)?._id || stay.room;
-    const guestId = (stay.guest as any)?._id || stay.guest;
-    const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
-
-    const newOrder = new RestaurantOrder({
-      orderNumber,
-      orderType: 'ROOM_SERVICE',
-      items: populatedItems,
-      ...price,
-      status: 'NEW',
-      chargedToRoom: true,
-      room: roomId,
-      stay: stay._id,
-      guest: guestId,
-      folio: stay.folio,
-      paymentMethod: 'ROOM_CHARGE',
-      notes: notes || `Room Service delivery to Room ${roomNum}`,
-      estimatedReadyMinutes: maxFoodPrepTime,
-      estimatedReadyAt: new Date(Date.now() + maxFoodPrepTime * 60 * 1000)
-    });
-
-    await newOrder.save();
-
-    // Post to guest Folio
-    if (stay.folio) {
-      await FolioService.addCharge(stay.folio, {
-        category: 'ROOM_SERVICE',
-        description: `Room Service In-Room Dining (${orderNumber})`,
-        quantity: 1,
-        unitPrice: price.subtotal,
-        referenceId: orderNumber
+      const { orderNumber, items, total, _id } = placed.order;
+      await notify({
+        title: `Room service: Room ${roomNumber}`,
+        message: `Order ${orderNumber}: ${items.map((item) => `${item.quantity}x ${item.name}`).join(', ')}`,
+        type: 'ROOM_CHARGED',
+        referenceId: _id,
+        referenceModel: 'RestaurantOrder',
+        targetRoles: ['RESTAURANT_STAFF', 'HOTEL_MANAGER']
       });
-    }
-
-    await Notification.create({
-      title: `Room service: Room ${roomNum}`,
-      message: `Order ${orderNumber}: ${populatedItems.map((item) => `${item.quantity}x ${item.name}`).join(', ')}`,
-      type: 'ROOM_CHARGED',
-      referenceId: newOrder._id.toString(),
-      referenceModel: 'RestaurantOrder',
-      targetRoles: ['RESTAURANT_STAFF', 'HOTEL_MANAGER']
+      await logGuestAction(
+        stay,
+        'ROOM_SERVICE_ORDER',
+        'RestaurantOrder',
+        _id,
+        `Placed Room Service order #${orderNumber} for Room ${roomNumber} (Total: ETB ${total})`
+      );
+      return placed.order;
     });
-
-    // Create Audit Log
-    await AuditLog.create({
-      userName: guestName,
-      action: 'ROOM_SERVICE_ORDER',
-      resource: 'RestaurantOrder',
-      resourceId: newOrder._id.toString(),
-      details: `Placed Room Service order #${orderNumber} for Room ${roomNum} (Total: ETB ${price.total})`
-    });
-
     res.status(201).json({
       status: 'success',
-      message: `In-room dining order #${orderNumber} placed successfully! The kitchen is preparing your order.`,
-      order: newOrder
+      message: `In-room dining order #${order.orderNumber} placed successfully! The kitchen is preparing your order.`,
+      order
     });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 6. Live In-Room Folio & Expense Breakdown
+/** The guest's bill so far. */
 export const getInRoomFolio = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const stay = req.stay;
-    if (!stay.folio) {
-      res.status(404).json({ error: 'No folio linked to active stay.' });
-      return;
-    }
-
-    const folio = await Folio.findById(stay.folio).populate('payments');
-    if (!folio) {
-      res.status(404).json({ error: 'Folio not found.' });
-      return;
-    }
-
+    const folio = req.stay!.folio && (await findBill(req.stay!.folio._id));
+    if (!folio) throw new HttpError(404, 'Folio not found.');
+    const { folioNumber, items, subtotal, taxTotal, serviceChargeTotal, discountTotal, grandTotal, paidTotal, balance, status } = folio;
+    // Only what the guest needs: not the notes, references or staff behind a payment
+    const payments = folio.payments
+      .filter((payment) => payment.status === 'PAID' || payment.status === 'REFUNDED')
+      .map(({ _id, transactionId, amount, paymentMethod, status: state, paidAt, refundAmount, createdAt }) => ({
+        _id,
+        transactionId,
+        amount,
+        paymentMethod,
+        status: state,
+        paidAt,
+        refundAmount,
+        createdAt
+      }));
     res.json({
       status: 'success',
       data: {
-        folioNumber: folio.folioNumber,
+        folioNumber,
         currency: 'ETB',
-        items: folio.items || [],
-        payments: folio.payments || [],
-        subtotal: folio.subtotal,
-        taxTotal: folio.taxTotal,
-        serviceChargeTotal: folio.serviceChargeTotal,
-        discountTotal: folio.discountTotal,
-        grandTotal: folio.grandTotal,
-        paidTotal: folio.paidTotal,
-        balance: folio.balance,
-        status: folio.status
+        items,
+        payments,
+        subtotal,
+        taxTotal,
+        serviceChargeTotal,
+        discountTotal,
+        grandTotal,
+        paidTotal,
+        balance,
+        status
       }
     });
   } catch (error) {
@@ -442,206 +315,160 @@ export const getInRoomFolio = async (req: AuthenticatedGuestRequest, res: Respon
   }
 };
 
-// 7. Request In-Room Services (Housekeeping, Maintenance, Concierge)
+/** Ask for housekeeping, a repair or help. The right team gets it on its own list. */
 export const createServiceRequest = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const { category, item, specialInstructions, priority = 'MEDIUM' } = req.body;
-    const stay = req.stay;
+    const stay = req.stay!;
+    const { category, priority = 'MEDIUM' } = req.body;
+    const item = String(req.body.item || '').trim();
+    const specialInstructions = String(req.body.specialInstructions || '').trim();
+    if (!category || !item) throw new HttpError(400, 'Category and item name are required.');
 
-    if (!category || !item) {
-      res.status(400).json({ error: 'Category and item name are required.' });
-      return;
-    }
+    const { roomId } = stay;
+    const { roomNumber } = stay.room;
+    const guestName = stay.guest.fullName;
+    const isCleaning = /clean/i.test(item);
 
-    const roomNum = (stay.room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
-    const roomId = (stay.room as any)?._id || stay.room;
-    const guestId = (stay.guest as any)?._id || stay.guest;
-    const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
+    const request = await transaction(async () => {
+      let saved = await saveRequest(stay, 'REQ', { category, item, priority, specialInstructions });
 
-    const requestNumber = newCode('REQ');
-
-    const newRequest = new GuestServiceRequest({
-      requestNumber,
-      stay: stay._id,
-      room: roomId,
-      roomNumber: roomNum,
-      guest: guestId,
-      guestName,
-      category,
-      item,
-      priority,
-      status: 'PENDING',
-      specialInstructions: specialInstructions || ''
-    });
-
-    await newRequest.save();
-
-    // Auto-create Housekeeping Task if category is Housekeeping
-    if (category === 'HOUSEKEEPING') {
-      const taskNumber = newCode('HK');
-      const hkTask = await HousekeepingTask.create({
-        taskNumber,
-        room: roomId,
-        taskType: item.includes('Cleaning') || item.includes('Clean') ? 'STAYOVER_CLEAN' : 'TOUCH_UP',
-        priority: priority === 'URGENT' ? 'URGENT' : 'HIGH',
-        stage: 'DIRTY',
-        guestServiceRequest: newRequest._id,
-        notes: `Guest request from Room ${roomNum}: ${item}. Notes: ${specialInstructions || 'None'}`
-      });
-      newRequest.housekeepingTask = hkTask._id;
-      await newRequest.save();
-
-      // If it's a room cleaning request, update room cleanStatus
-      if (item.includes('Cleaning') || item.includes('Clean')) {
-        await Room.findByIdAndUpdate(roomId, { cleanStatus: 'DIRTY' });
+      if (category === 'HOUSEKEEPING') {
+        const [task] = await db()
+          .insert(housekeepingTasks)
+          .values({
+            taskNumber: newCode('HK'),
+            roomId,
+            taskType: isCleaning ? 'STAYOVER_CLEAN' : 'TOUCH_UP',
+            priority: priority === 'URGENT' ? 'URGENT' : 'HIGH',
+            stage: 'DIRTY',
+            guestServiceRequestId: saved._id,
+            notes: `Guest request from Room ${roomNumber}: ${item}. Notes: ${specialInstructions || 'None'}`
+          })
+          .returning();
+        [saved] = await db()
+          .update(guestServiceRequests)
+          .set({ housekeepingTaskId: task._id })
+          .where(eq(guestServiceRequests._id, saved._id))
+          .returning();
+        if (isCleaning) await db().update(rooms).set({ cleanStatus: 'DIRTY' }).where(eq(rooms._id, roomId));
       }
-    }
 
-    // Auto-create Maintenance Ticket if category is Maintenance
-    if (category === 'MAINTENANCE') {
-      const ticketNumber = newCode('MNT');
-      await MaintenanceTicket.create({
-        ticketNumber,
-        room: roomId,
-        category: 'OTHER',
-        priority: priority === 'URGENT' ? 'CRITICAL' : 'HIGH',
-        status: 'OPEN',
-        issueTitle: `Guest In-Room Defect: ${item}`,
-        description: `Reported by Room ${roomNum} guest (${guestName}): ${specialInstructions || item}`,
-        reportedByName: guestName,
-        guestServiceRequest: newRequest._id
+      if (category === 'MAINTENANCE') {
+        await db()
+          .insert(maintenanceTickets)
+          .values({
+            ticketNumber: newCode('MNT'),
+            roomId,
+            category: 'OTHER',
+            priority: priority === 'URGENT' ? 'CRITICAL' : 'HIGH',
+            status: 'OPEN',
+            issueTitle: `Guest In-Room Defect: ${item}`,
+            description: `Reported by Room ${roomNumber} guest (${guestName}): ${specialInstructions || item}`,
+            reportedByName: guestName,
+            guestServiceRequestId: saved._id
+          });
+      }
+
+      const team = category === 'MAINTENANCE' ? ['MAINTENANCE'] : category === 'HOUSEKEEPING' ? ['HOUSEKEEPING'] : [];
+      await notify({
+        title: `Room ${roomNumber}: ${item}`,
+        message: `${guestName} asked for this from the room page.${specialInstructions ? ` Note: ${specialInstructions}` : ''}`,
+        type: category === 'MAINTENANCE' ? 'MAINTENANCE_ALERT' : 'ROOM_READY',
+        referenceId: saved._id,
+        referenceModel: 'GuestServiceRequest',
+        targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER', ...team]
       });
-    }
-
-    // Create Notification for Reception & Front Desk
-    await Notification.create({
-      title: `Room ${roomNum}: ${item}`,
-      message: `${guestName} asked for this from the room page.${specialInstructions ? ` Note: ${specialInstructions}` : ''}`,
-      type: category === 'MAINTENANCE' ? 'MAINTENANCE_ALERT' : 'ROOM_READY',
-      referenceId: newRequest._id.toString(),
-      referenceModel: 'GuestServiceRequest',
-      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER', ...(category === 'MAINTENANCE' ? ['MAINTENANCE'] : category === 'HOUSEKEEPING' ? ['HOUSEKEEPING'] : [])],
-      isRead: false
-    });
-
-    // Audit log
-    await AuditLog.create({
-      userName: guestName,
-      action: 'GUEST_SERVICE_REQUEST',
-      resource: 'GuestServiceRequest',
-      resourceId: newRequest._id.toString(),
-      details: `Guest in Room ${roomNum} requested [${category}] ${item}`
+      await logGuestAction(
+        stay,
+        'GUEST_SERVICE_REQUEST',
+        'GuestServiceRequest',
+        saved._id,
+        `Guest in Room ${roomNumber} requested [${category}] ${item}`
+      );
+      return saved;
     });
 
     res.status(201).json({
       status: 'success',
       message: `Your request for "${item}" has been received. Our team will assist you promptly.`,
-      request: newRequest
+      request
     });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 8. Get Status of Guest Orders and Service Requests
+/** The guest's own orders and requests, newest first. */
 export const getMyOrdersAndRequests = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const stay = req.stay;
-
-    const orders = await RestaurantOrder.find({ stay: stay._id })
-      .populate('items.menuItem')
-      .sort({ createdAt: -1 });
-
-    const requests = await GuestServiceRequest.find({ stay: stay._id })
-      .sort({ createdAt: -1 });
-
-    res.json({
-      status: 'success',
-      data: {
-        orders,
-        requests
-      }
-    });
+    const stayId = req.stay!._id;
+    const [orders, requests] = await Promise.all([
+      db().query.restaurantOrders.findMany({
+        where: eq(restaurantOrders.stayId, stayId),
+        with: { items: { orderBy: asc(orderItems.line), with: { menuItem: true } } },
+        orderBy: desc(restaurantOrders.createdAt)
+      }),
+      db().select().from(guestServiceRequests).where(eq(guestServiceRequests.stayId, stayId)).orderBy(desc(guestServiceRequests.createdAt))
+    ]);
+    res.json({ status: 'success', data: { orders, requests } });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 9. Request Express Checkout
 export const requestExpressCheckout = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
+    const stay = req.stay!;
     const { preferredTime, notes } = req.body;
-    const stay = req.stay;
-
-    const roomNum = (stay.room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
-    const roomId = (stay.room as any)?._id || stay.room || req.guestSession?.roomId;
-    const guestId = (stay.guest as any)?._id || stay.guest || req.guestSession?.guestId;
-    const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
-
-    const requestNumber = newCode('EXP');
-
-    const expRequest = new GuestServiceRequest({
-      requestNumber,
-      stay: stay._id,
-      room: roomId,
-      roomNumber: roomNum,
-      guest: guestId,
-      guestName,
-      category: 'EXPRESS_CHECKOUT',
-      item: `Express Check-out Request (Target: ${preferredTime || '11:00 AM'})`,
-      priority: 'HIGH',
-      status: 'PENDING',
-      specialInstructions: notes || 'Guest requested express folio review and keycard handover.'
+    const { roomNumber } = stay.room;
+    const request = await transaction(async () => {
+      const saved = await saveRequest(stay, 'EXP', {
+        category: 'EXPRESS_CHECKOUT',
+        item: `Express Check-out Request (Target: ${preferredTime || '11:00 AM'})`,
+        priority: 'HIGH',
+        specialInstructions: notes || 'Guest requested express folio review and keycard handover.'
+      });
+      await notify({
+        title: `Express check-out: Room ${roomNumber}`,
+        message: `${stay.guest.fullName} would like to check out at ${preferredTime || '11:00'}. Please prepare the bill.`,
+        type: 'UPCOMING_DEPARTURE',
+        referenceId: stay._id,
+        referenceModel: 'Stay',
+        targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER']
+      });
+      await logGuestAction(
+        stay,
+        'EXPRESS_CHECKOUT_REQUEST',
+        'GuestServiceRequest',
+        saved._id,
+        `Guest in Room ${roomNumber} submitted an express check-out notification.`
+      );
+      return saved;
     });
-
-    await expRequest.save();
-
-    await Notification.create({
-      title: `Express check-out: Room ${roomNum}`,
-      message: `${guestName} would like to check out at ${preferredTime || '11:00'}. Please prepare the bill.`,
-      type: 'UPCOMING_DEPARTURE',
-      referenceId: stay._id.toString(),
-      referenceModel: 'Stay',
-      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER']
-    });
-
-    await AuditLog.create({
-      userName: guestName,
-      action: 'EXPRESS_CHECKOUT_REQUEST',
-      resource: 'GuestServiceRequest',
-      resourceId: expRequest._id.toString(),
-      details: `Guest in Room ${roomNum} submitted an express check-out notification.`
-    });
-
     res.json({
       status: 'success',
       message: 'Express check-out notice sent to Front Desk. Your final invoice is being prepared.',
-      request: expRequest
+      request
     });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 10. Public Room Status Check (Verifies if room is currently occupied or checked-out)
+/** Whether a room has a guest, for the sign-in page behind the QR code. */
 export const getRoomPublicStatus = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { roomNumber } = req.params;
-    const cleanRoomNum = String(roomNumber).trim();
-    const room = await Room.findOne({ roomNumber: cleanRoomNum });
-    if (!room) {
-      res.status(404).json({ error: `Room ${cleanRoomNum} does not exist.` });
-      return;
-    }
-
-    const isOccupied = room.status === 'OCCUPIED' && !!room.currentStay;
+    const roomNumber = req.params.roomNumber.trim();
+    const room = await db().query.rooms.findFirst({ where: eq(rooms.roomNumber, roomNumber) });
+    if (!room) throw new HttpError(404, `Room ${roomNumber} does not exist.`);
+    const isOccupied = room.status === 'OCCUPIED' && !!room.currentStayId;
     res.json({
       status: 'success',
-      roomNumber: room.roomNumber,
+      roomNumber,
       isOccupied,
       roomStatus: room.status,
-      message: isOccupied 
-        ? 'Room is currently occupied with an active stay.' 
+      message: isOccupied
+        ? 'Room is currently occupied with an active stay.'
         : 'Room is currently checked out / unoccupied. Guest portal access is only active during an in-house stay.'
     });
   } catch (error) {
@@ -649,145 +476,109 @@ export const getRoomPublicStatus = async (req: Request, res: Response): Promise<
   }
 };
 
-// 11. Guest Concludes Day ("Day Finished" & Good Night)
+/** Good night: wake-up call, turndown, breakfast and do not disturb, all in one message to reception. */
 export const placeDayFinished = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const { 
-      enableDnd = true, 
-      wakeUpCallTime = '', 
-      turndownRequested = false, 
-      turndownItem = 'Extra mineral water & fresh linens',
-      breakfastPreference = '', 
-      notes = '' 
-    } = req.body;
-    
-    const stay = req.stay;
-    const roomNum = (stay.room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
-    const roomId = (stay.room as any)?._id || stay.room || req.guestSession?.roomId;
-    const guestId = (stay.guest as any)?._id || stay.guest || req.guestSession?.guestId;
-    const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
+    const { enableDnd = true, turndownItem = 'Extra mineral water & fresh linens' } = req.body;
+    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+    const wakeUpCallTime = text(req.body.wakeUpCallTime);
+    const breakfastPreference = text(req.body.breakfastPreference);
+    const dayFinishedNotes = text(req.body.notes);
+    const turndownRequested = Boolean(req.body.turndownRequested);
 
-    // 1. Update Stay record
-    stay.dayFinished = true;
-    stay.dayFinishedAt = new Date();
-    stay.wakeUpCallTime = typeof wakeUpCallTime === 'string' ? wakeUpCallTime.trim() : '';
-    stay.turndownRequested = Boolean(turndownRequested);
-    stay.breakfastPreference = typeof breakfastPreference === 'string' ? breakfastPreference.trim() : '';
-    stay.dayFinishedNotes = typeof notes === 'string' ? notes.trim() : '';
-    if (enableDnd) {
-      stay.doNotDisturb = true;
-    }
-    await stay.save();
+    const stay = req.stay!;
+    const { roomNumber } = stay.room;
+    const guestName = stay.guest.fullName;
 
-    // 2. Create GuestServiceRequest for Reception & Staff Tracking
-    const requestNumber = newCode('DAY');
-    const nightInstructions = [
-      enableDnd ? 'Do Not Disturb: Active' : 'Do Not Disturb: Off',
-      stay.wakeUpCallTime ? `Wake-Up Call: ${stay.wakeUpCallTime}` : 'Wake-Up Call: None',
-      stay.turndownRequested ? `Turndown Requested: Yes (${turndownItem})` : '',
-      stay.breakfastPreference ? `Tomorrow Breakfast: ${stay.breakfastPreference}` : '',
-      stay.dayFinishedNotes ? `Guest Note: ${stay.dayFinishedNotes}` : ''
-    ].filter(Boolean).join(' | ');
+    const { night, request } = await transaction(async () => {
+      const [updated] = await db()
+        .update(stays)
+        .set({
+          dayFinished: true,
+          dayFinishedAt: new Date(),
+          wakeUpCallTime,
+          turndownRequested,
+          breakfastPreference,
+          dayFinishedNotes,
+          ...(enableDnd && { doNotDisturb: true })
+        })
+        .where(eq(stays._id, stay._id))
+        .returning();
 
-    const newRequest = new GuestServiceRequest({
-      requestNumber,
-      stay: stay._id,
-      room: roomId,
-      roomNumber: roomNum,
-      guest: guestId,
-      guestName,
-      category: 'DAY_FINISHED',
-      item: stay.wakeUpCallTime ? `Good night, wake-up call at ${stay.wakeUpCallTime}` : 'Good night, no wake-up call',
-      priority: stay.wakeUpCallTime || stay.turndownRequested ? 'HIGH' : 'MEDIUM',
-      status: 'PENDING',
-      specialInstructions: nightInstructions
-    });
-    await newRequest.save();
-
-    // 3. Auto-create Housekeeping Task if turndown or fresh amenities requested
-    if (stay.turndownRequested) {
-      const hkTaskNumber = newCode('HK');
-      await HousekeepingTask.create({
-        taskNumber: hkTaskNumber,
-        room: roomId,
-        taskType: 'TURNDOWN',
-        priority: 'HIGH',
-        stage: 'DIRTY',
-        guestServiceRequest: newRequest._id,
-        notes: `Evening Turndown for Room ${roomNum} (${guestName}): ${turndownItem}. Notes: ${stay.dayFinishedNotes || 'None'}`
+      const saved = await saveRequest(stay, 'DAY', {
+        category: 'DAY_FINISHED',
+        item: wakeUpCallTime ? `Good night, wake-up call at ${wakeUpCallTime}` : 'Good night, no wake-up call',
+        priority: wakeUpCallTime || turndownRequested ? 'HIGH' : 'MEDIUM',
+        specialInstructions: [
+          `Do Not Disturb: ${enableDnd ? 'Active' : 'Off'}`,
+          `Wake-Up Call: ${wakeUpCallTime || 'None'}`,
+          turndownRequested && `Turndown Requested: Yes (${turndownItem})`,
+          breakfastPreference && `Tomorrow Breakfast: ${breakfastPreference}`,
+          dayFinishedNotes && `Guest Note: ${dayFinishedNotes}`
+        ]
+          .filter(Boolean)
+          .join(' | ')
       });
-    }
 
-    // 4. Create Real-Time PMS Notification for Receptionist & Hotel Manager
-    const alertParts = [
-      stay.wakeUpCallTime ? `Wake-up call at ${stay.wakeUpCallTime}.` : 'No wake-up call.',
-      enableDnd ? 'Do not disturb is on.' : '',
-      stay.turndownRequested ? 'Wants evening room service and water.' : '',
-      stay.breakfastPreference ? `${stay.breakfastPreference}.` : '',
-      stay.dayFinishedNotes ? `Note: ${stay.dayFinishedNotes}` : ''
-    ].filter(Boolean).join(' ');
+      if (turndownRequested) {
+        await db()
+          .insert(housekeepingTasks)
+          .values({
+            taskNumber: newCode('HK'),
+            roomId: stay.roomId,
+            taskType: 'TURNDOWN',
+            priority: 'HIGH',
+            stage: 'DIRTY',
+            guestServiceRequestId: saved._id,
+            notes: `Evening Turndown for Room ${roomNumber} (${guestName}): ${turndownItem}. Notes: ${dayFinishedNotes || 'None'}`
+          });
+      }
 
-    await Notification.create({
-      title: `Good night: Room ${roomNum}`,
-      message: `${guestName} is going to sleep. ${alertParts}`,
-      type: 'GUEST_DAY_FINISHED',
-      referenceId: stay._id.toString(),
-      referenceModel: 'Stay',
-      targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER'],
-      isRead: false
+      const wishes = [
+        wakeUpCallTime ? `Wake-up call at ${wakeUpCallTime}.` : 'No wake-up call.',
+        enableDnd && 'Do not disturb is on.',
+        turndownRequested && 'Wants evening room service and water.',
+        breakfastPreference && `${breakfastPreference}.`,
+        dayFinishedNotes && `Note: ${dayFinishedNotes}`
+      ];
+      await notify({
+        title: `Good night: Room ${roomNumber}`,
+        message: `${guestName} is going to sleep. ${wishes.filter(Boolean).join(' ')}`,
+        type: 'GUEST_DAY_FINISHED',
+        referenceId: stay._id,
+        referenceModel: 'Stay',
+        targetRoles: ['RECEPTIONIST', 'HOTEL_MANAGER']
+      });
+      await logGuestAction(
+        stay,
+        'GUEST_DAY_FINISHED',
+        'Stay',
+        stay._id,
+        `Guest in Room ${roomNumber} marked day as finished. Wake-up: ${wakeUpCallTime || 'None'}. DND: ${enableDnd ? 'ON' : 'OFF'}.`
+      );
+      return { night: updated, request: saved };
     });
 
-    // 5. Audit Log
-    await AuditLog.create({
-      userName: guestName,
-      action: 'GUEST_DAY_FINISHED',
-      resource: 'Stay',
-      resourceId: stay._id.toString(),
-      details: `Guest in Room ${roomNum} marked day as finished. Wake-up: ${stay.wakeUpCallTime || 'None'}. DND: ${enableDnd ? 'ON' : 'OFF'}.`
-    });
-
-    res.status(200).json({
+    const { stayId, checkInTime, scheduledCheckOut, ...state } = describeStay(night);
+    res.json({
       status: 'success',
       message: `Day marked as finished! Good night, ${guestName}. Front Desk and Reception have been notified.`,
-      dayFinished: true,
-      dayFinishedAt: stay.dayFinishedAt,
-      wakeUpCallTime: stay.wakeUpCallTime,
-      doNotDisturb: stay.doNotDisturb,
-      turndownRequested: stay.turndownRequested,
-      breakfastPreference: stay.breakfastPreference,
-      dayFinishedNotes: stay.dayFinishedNotes,
-      request: newRequest
+      ...state,
+      request
     });
   } catch (error) {
     sendError(res, error);
   }
 };
 
-// 12. Reopen / Resume Day (If guest wakes up early or wishes to resume normal day mode)
+/** Back to day mode, for a guest who is up again. */
 export const reopenDay = async (req: AuthenticatedGuestRequest, res: Response): Promise<void> => {
   try {
-    const stay = req.stay;
-    const roomNum = (stay.room as any)?.roomNumber || req.guestSession?.roomNumber || 'Unknown';
-    const guestName = (stay.guest as any)?.fullName || (stay.guest as any)?.name || 'Guest';
-
-    stay.dayFinished = false;
-    await stay.save();
-
-    await AuditLog.create({
-      userName: guestName,
-      action: 'GUEST_RESUMED_DAY',
-      resource: 'Stay',
-      resourceId: stay._id.toString(),
-      details: `Guest in Room ${roomNum} resumed/reopened their day.`
-    });
-
-    res.status(200).json({
-      status: 'success',
-      message: `Day resumed! In-room daytime services and concierge are active.`,
-      dayFinished: false
-    });
+    const stay = req.stay!;
+    await db().update(stays).set({ dayFinished: false }).where(eq(stays._id, stay._id));
+    await logGuestAction(stay, 'GUEST_RESUMED_DAY', 'Stay', stay._id, `Guest in Room ${stay.room.roomNumber} resumed/reopened their day.`);
+    res.json({ status: 'success', message: 'Day resumed! In-room daytime services and concierge are active.', dayFinished: false });
   } catch (error) {
     sendError(res, error);
   }
 };
-

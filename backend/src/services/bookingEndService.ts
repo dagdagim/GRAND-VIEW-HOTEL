@@ -1,7 +1,8 @@
-import { Types } from 'mongoose';
-import { HotelSettings, IFolio, IReservation, Payment, Reservation } from '../models/index.js';
-import { FolioService } from './folioService.js';
+import { and, eq, inArray } from 'drizzle-orm';
+import { changeRoomPlan, db, folioItems, folios, payments, Reservation, reservations } from '../db/index.js';
+import { Bill, FolioService } from './folioService.js';
 import { syncReservedRooms } from './roomService.js';
+import { getSettings } from './settingsService.js';
 import { dayStart, hotelDay } from '../utils/hotelTime.js';
 import { HttpError } from '../utils/http.js';
 import { priceOf, ratesWithin } from '../utils/pricing.js';
@@ -9,11 +10,11 @@ import { priceOf, ratesWithin } from '../utils/pricing.js';
 const HOUR_MS = 60 * 60 * 1000;
 
 /** What ending a booking today would cost the guest under the hotel's rules. */
-export const endingTerms = async (reservation: IReservation) => {
-  const settings = await HotelSettings.findOne();
-  const { freeHours = 48, lateFeeNights = 1, noShowFeeNights = 1 } = settings?.cancellation || {};
-  const [hour, minute] = (settings?.operational?.checkInTime || '14:00').split(':').map(Number);
-  const arrivalDay = hotelDay(reservation.checkInDate);
+export const endingTerms = async (reservation: Reservation) => {
+  const { cancellation, operational } = await getSettings();
+  const { freeHours, lateFeeNights, noShowFeeNights } = cancellation;
+  const [hour, minute] = operational.checkInTime.split(':').map(Number);
+  const arrivalDay = reservation.checkInDate;
   const arrival = dayStart(arrivalDay).getTime() + (hour * 60 + (minute || 0)) * 60_000;
   const freeUntil = new Date(arrival - freeHours * HOUR_MS);
 
@@ -36,48 +37,49 @@ export const endingTerms = async (reservation: IReservation) => {
  * and the fee, if any, takes its place. What the guest paid above that is then due back.
  */
 export const endBooking = async (
-  reservation: IReservation,
-  end: { status: 'CANCELLED' | 'NO_SHOW'; reason: string; chargeFee: boolean; staffId?: Types.ObjectId }
-): Promise<{ folio: IFolio; fee: number }> => {
+  reservation: Reservation,
+  end: { status: 'CANCELLED' | 'NO_SHOW'; reason: string; chargeFee: boolean; staffId?: string }
+): Promise<{ folio: Bill; fee: number }> => {
   const terms = await endingTerms(reservation);
   if (end.status === 'NO_SHOW' && !terms.canMarkNoShow) {
     throw new HttpError(400, 'A booking can be marked as a no-show from the day after its arrival day.');
   }
   const nights = !end.chargeFee ? 0 : end.status === 'NO_SHOW' ? terms.noShow.nights : terms.cancel.nights;
-  const rates = ratesWithin(reservation.pricing);
   const rate = reservation.pricing.roomRatePerNight;
+  const price = priceOf(rate * nights, ratesWithin(reservation.pricing));
 
-  // The status in the filter lets only one request end the booking
-  const ended = await Reservation.findOneAndUpdate(
-    { _id: reservation._id, status: { $in: ['PENDING', 'CONFIRMED'] } },
-    { status: end.status, cancellationReason: end.reason, cancelledAt: new Date() },
-    { new: true }
-  );
-  if (!ended) throw new HttpError(409, 'This booking was changed a moment ago. Please open it again.');
-  await Payment.updateMany({ reservation: ended._id, status: 'PENDING' }, { status: 'CANCELLED' });
+  return changeRoomPlan(async () => {
+    // The status in the filter lets only one request end the booking
+    const [ended] = await db()
+      .update(reservations)
+      .set({ status: end.status, cancellationReason: end.reason, cancelledAt: new Date() })
+      .where(and(eq(reservations._id, reservation._id), inArray(reservations.status, ['PENDING', 'CONFIRMED'])))
+      .returning();
+    if (!ended) throw new HttpError(409, 'This booking was changed a moment ago. Please open it again.');
+    await db()
+      .update(payments)
+      .set({ status: 'CANCELLED' })
+      .where(and(eq(payments.reservationId, ended._id), eq(payments.status, 'PENDING')));
 
-  const folio = await FolioService.ensureFolio(ended, ended.assignedRoom);
-  const price = priceOf(rate * nights, rates);
-  folio.items = [
-    ...folio.items.filter((item) => item.category !== 'ROOM_CHARGE'),
-    ...(nights > 0
-      ? [
-          {
-            date: new Date(),
-            category: 'CANCELLATION_FEE' as const,
-            description: `${end.status === 'NO_SHOW' ? 'No-show' : 'Late cancellation'} fee, ${nights} night${nights === 1 ? '' : 's'}`,
-            quantity: nights,
-            unitPrice: rate,
-            ...price,
-            postedBy: end.staffId
-          }
-        ]
-      : [])
-  ];
-  // A discount was given on the stay, not on the fee
-  folio.discountTotal = 0;
-  await folio.save();
-  await syncReservedRooms();
-
-  return { folio: await FolioService.recalculateFolio(folio._id as Types.ObjectId), fee: price.total };
+    const folio = await FolioService.ensureFolio(ended);
+    await db().delete(folioItems).where(and(eq(folioItems.folioId, folio._id), eq(folioItems.category, 'ROOM_CHARGE')));
+    if (nights > 0) {
+      await db()
+        .insert(folioItems)
+        .values({
+          folioId: folio._id,
+          date: new Date(),
+          category: 'CANCELLATION_FEE',
+          description: `${end.status === 'NO_SHOW' ? 'No-show' : 'Late cancellation'} fee, ${nights} night${nights === 1 ? '' : 's'}`,
+          quantity: nights,
+          unitPrice: rate,
+          ...price,
+          postedById: end.staffId
+        });
+    }
+    // A discount was given on the stay, not on the fee
+    await db().update(folios).set({ discountTotal: 0 }).where(eq(folios._id, folio._id));
+    await syncReservedRooms();
+    return { folio: await FolioService.recalculateFolio(folio._id), fee: price.total };
+  });
 };

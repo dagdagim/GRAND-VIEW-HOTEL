@@ -1,6 +1,6 @@
 # Grand View Hotel & Suites — Property Management System (PMS) & Direct Booking Engine
 
-An enterprise-grade, full-stack Hotel Property Management System (PMS) and public guest booking engine built with Node.js, Express, TypeScript, MongoDB, React, and TailwindCSS.
+An enterprise-grade, full-stack Hotel Property Management System (PMS) and public guest booking engine built with Node.js, Express, TypeScript, PostgreSQL, React, and TailwindCSS.
 
 ![Grand View Hotel](https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80)
 
@@ -40,7 +40,7 @@ An enterprise-grade, full-stack Hotel Property Management System (PMS) and publi
 
 ## 🚀 Tech Stack
 
-- **Backend**: Node.js, Express, TypeScript, MongoDB (Mongoose), JWT, Nodemailer, Chapa API
+- **Backend**: Node.js, Express, TypeScript, PostgreSQL (Drizzle ORM), JWT, Nodemailer, Chapa API
 - **Frontend**: React 18, TypeScript, Vite, TailwindCSS, Lucide Icons, React Router v6
 - **Architecture**: RESTful API, Modular Controller-Service-Repository pattern
 
@@ -50,7 +50,7 @@ An enterprise-grade, full-stack Hotel Property Management System (PMS) and publi
 
 ### Prerequisites
 - Node.js (v18 or higher)
-- MongoDB (local instance or MongoDB Atlas)
+- PostgreSQL 14 or newer
 
 ### 1. Clone the Repository
 ```bash
@@ -63,7 +63,9 @@ cd GRAND-VIEW-HOTEL
 cd backend
 npm install
 cp .env.example .env
-# Configure your MongoDB URI, JWT secret, and Chapa keys in .env
+# Fill in the PostgreSQL address, JWT secret and Chapa key in .env
+npm run db:migrate   # creates the tables
+npm run seed         # demo hotel; deletes what is in the database first
 npm run dev
 ```
 
@@ -73,6 +75,8 @@ cd ../frontend
 npm install
 npm run dev
 ```
+
+How the data is laid out, and how to move data from the old MongoDB version: [docs/database.md](docs/database.md).
 
 The frontend will run on `http://localhost:5173` and the backend API on `http://localhost:5000`.
 

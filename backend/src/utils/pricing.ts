@@ -1,4 +1,4 @@
-import { HotelSettings } from '../models/index.js';
+import { getSettings } from '../services/settingsService.js';
 
 export interface Rates {
   taxRate: number;
@@ -9,11 +9,8 @@ export const round2 = (amount: number): number => Math.round(amount * 100) / 100
 
 /** VAT and service charge from Hotel Settings. */
 export const getRates = async (): Promise<Rates> => {
-  const settings = await HotelSettings.findOne().select('finance').lean();
-  return {
-    taxRate: settings?.finance?.taxRate ?? 0.15,
-    serviceChargeRate: settings?.finance?.serviceChargeRate ?? 0.1
-  };
+  const { taxRate, serviceChargeRate } = (await getSettings()).finance;
+  return { taxRate, serviceChargeRate };
 };
 
 /** The rates an existing price was made with, so later changes to a bill keep them. */

@@ -1,125 +1,101 @@
-import { Payment, IFolio, IPayment, Folio, PaymentProvider, PaymentGatewayStatus, Refund } from '../models/index.js';
-import { FolioService } from './folioService.js';
 import { randomInt } from 'node:crypto';
+import { and, eq, lte, notInArray, sql } from 'drizzle-orm';
+import { db, Payment, PaymentProvider, payments, refunds, transaction } from '../db/index.js';
+import { Bill, FolioService } from './folioService.js';
 import { HttpError } from '../utils/http.js';
 import { round2 } from '../utils/pricing.js';
 
-export interface InitializePaymentParams {
+interface NewPayment {
   folioId: string;
   reservationId: string;
   guestId: string;
   amount: number;
-  currency?: string;
   paymentMethod: PaymentProvider;
   notes?: string;
-  processedBy?: string;
-  transactionId?: string;
-  metadata?: Record<string, unknown>;
+  processedById?: string;
 }
 
 export class PaymentService {
-  /**
-   * Initializes a payment record in PENDING or PROCESSING state
-   */
-  public static async initializePayment(params: InitializePaymentParams): Promise<IPayment> {
-    const transactionId = params.transactionId || `TXN-${Date.now()}-${randomInt(1000, 10000)}`;
-
-    const payment = new Payment({
-      transactionId,
-      folio: params.folioId,
-      reservation: params.reservationId,
-      guest: params.guestId,
-      amount: params.amount,
-      currency: params.currency || 'ETB',
-      paymentMethod: params.paymentMethod,
-      status: 'PENDING',
-      notes: params.notes,
-      processedBy: params.processedBy,
-      metadata: params.metadata
-    });
-
-    await payment.save();
-
-    // Link to folio
-    await Folio.findByIdAndUpdate(params.folioId, {
-      $addToSet: { payments: payment._id }
-    });
-
-    return payment;
+  /** Note a payment that Chapa still has to confirm. */
+  public static async startPayment(payment: NewPayment & { transactionId: string; metadata?: Record<string, unknown> }): Promise<void> {
+    // References are kept in capitals, and looked up that way
+    await db()
+      .insert(payments)
+      .values({ ...payment, transactionId: payment.transactionId.toUpperCase(), status: 'PENDING' });
   }
 
-  /**
-   * Verifies and confirms a payment. For cash/card at front desk or webhook confirmation from Chapa/Telebirr
-   */
-  public static async confirmPayment(
-    paymentId: string,
-    verificationData?: {
-      providerReference?: string;
-      status?: PaymentGatewayStatus;
-      metadata?: any;
-    }
-  ): Promise<IPayment> {
-    const payment = await Payment.findById(paymentId);
-    if (!payment) throw new Error(`Payment ${paymentId} not found`);
+  /** Record money that staff received, and count it on the bill. */
+  public static recordPayment(payment: NewPayment & { providerReference?: string }): Promise<{ payment: Payment; folio: Bill }> {
+    return transaction(async () => {
+      const [saved] = await db()
+        .insert(payments)
+        .values({
+          providerReference: `VERIFIED-${Date.now()}`,
+          ...payment,
+          transactionId: `TXN-${Date.now()}-${randomInt(1000, 10000)}`,
+          status: 'PAID',
+          paidAt: new Date()
+        })
+        .returning();
+      return { payment: saved, folio: await FolioService.recalculateFolio(payment.folioId) };
+    });
+  }
 
-    if (payment.status === 'PAID') {
-      return payment; // Already confirmed
-    }
-
-    payment.status = verificationData?.status || 'PAID';
-    payment.providerReference = verificationData?.providerReference || `VERIFIED-${Date.now()}`;
-    payment.paidAt = new Date();
-    if (verificationData?.metadata) {
-      payment.metadata = verificationData.metadata;
-    }
-
-    await payment.save();
-
-    // Recalculate Folio balances
-    await FolioService.recalculateFolio(payment.folio);
-
-    return payment;
+  /** Mark a payment as paid, once. Returns nothing when another request did it a moment ago. */
+  public static async markPaid(
+    payment: Payment,
+    details: { providerReference: string; metadata: Record<string, unknown> }
+  ): Promise<Payment | undefined> {
+    const [paid] = await db()
+      .update(payments)
+      .set({ status: 'PAID', paidAt: new Date(), ...details })
+      .where(and(eq(payments._id, payment._id), notInArray(payments.status, ['PAID', 'REFUNDED'])))
+      .returning();
+    return paid;
   }
 
   /**
    * Record money given back to the guest, in full or in part. The filter makes sure that two people
    * refunding at the same moment can never give back more than was paid.
    */
-  public static async processRefund(refund: {
+  public static processRefund(refund: {
     paymentId: string;
     amount: number;
     method: PaymentProvider;
     reason: string;
     reference?: string;
-    processedBy?: unknown;
-  }): Promise<IFolio> {
+    processedById?: string;
+  }): Promise<Bill> {
     const amount = round2(refund.amount);
-    const payment = await Payment.findOneAndUpdate(
-      {
-        _id: refund.paymentId,
-        status: 'PAID',
-        $expr: { $lte: [{ $add: [{ $ifNull: ['$refundAmount', 0] }, amount] }, { $add: ['$amount', 0.001] }] }
-      },
-      { $inc: { refundAmount: amount }, $set: { refundedAt: new Date(), refundReason: refund.reason } },
-      { new: true }
-    );
-    if (!payment) throw new HttpError(409, 'This payment has already been refunded, or less of it is left than you entered.');
+    return transaction(async () => {
+      const refunded = sql<number>`${payments.refundAmount} + ${amount}`;
+      const [payment] = await db()
+        .update(payments)
+        .set({
+          refundAmount: refunded,
+          status: sql`case when ${refunded} >= ${payments.amount} then 'REFUNDED'::payment_status else 'PAID'::payment_status end`,
+          refundedAt: new Date(),
+          refundReason: refund.reason
+        })
+        .where(and(eq(payments._id, refund.paymentId), eq(payments.status, 'PAID'), lte(refunded, payments.amount)))
+        .returning();
+      if (!payment) throw new HttpError(409, 'This payment has already been refunded, or less of it is left than you entered.');
 
-    await Refund.create({
-      payment: payment._id,
-      folio: payment.folio,
-      reservation: payment.reservation,
-      guest: payment.guest,
-      amount,
-      method: refund.method,
-      reason: refund.reason,
-      reference: refund.reference,
-      processedBy: refund.processedBy,
-      refundedAt: new Date()
+      await db()
+        .insert(refunds)
+        .values({
+          paymentId: payment._id,
+          folioId: payment.folioId,
+          reservationId: payment.reservationId,
+          guestId: payment.guestId,
+          amount,
+          method: refund.method,
+          reason: refund.reason,
+          reference: refund.reference,
+          processedById: refund.processedById,
+          refundedAt: new Date()
+        });
+      return FolioService.recalculateFolio(payment.folioId);
     });
-    payment.refundAmount = round2(payment.refundAmount || 0);
-    if (payment.refundAmount >= payment.amount) payment.status = 'REFUNDED';
-    await payment.save();
-    return FolioService.recalculateFolio(payment.folio);
   }
 }

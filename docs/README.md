@@ -5,7 +5,7 @@
 - **Public Website & Booking Engine**: [http://localhost:5173/](http://localhost:5173/)
 - **Hotel PMS Staff Application**: [http://localhost:5173/pms/login](http://localhost:5173/pms/login)
 - **Backend API Gateway**: [http://localhost:5000/api](http://localhost:5000/api)
-- **Database**: Local Docker MongoDB on port 27017 (`hotel_pms`)
+- **Database**: PostgreSQL (`hotel_pms`), see [database.md](database.md)
 
 ---
 

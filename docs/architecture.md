@@ -7,7 +7,7 @@ Grand View Hotel & Suites is architected as a commercial-grade, decoupled web ap
 1. **Public Guest Experience & Direct Booking Engine**: High-converting, brand-aligned responsive client.
 2. **Back-Office Property Management System (PMS)**: High-density, keyboard-friendly desktop operational suite for 24/7 front desk, housekeeping, restaurant POS, and finance teams.
 3. **Unified RESTful API Backend**: Node.js & TypeScript service handling business rules, concurrency management, folio ledger accounting, and audit logging.
-4. **Single Source of Truth Database**: MongoDB cluster maintaining real-time room availability, reservations, and financial folios.
+4. **Single Source of Truth Database**: PostgreSQL database maintaining real-time room availability, reservations, and financial folios.
 
 ```
                          ┌────────────────────────────────────────────────────────┐
@@ -49,10 +49,10 @@ Grand View Hotel & Suites is architected as a commercial-grade, decoupled web ap
                                                      ▼
              ┌───────────────────────────────────────────────────────────────────────────────┐
              │                             DATA PERSISTENCE LAYER                            │
-             │                        MongoDB Database (`hotel_pms`)                         │
+             │                       PostgreSQL Database (`hotel_pms`)                       │
              │  - 32 Physical Rooms across 4 Floors (101-408)                                │
              │  - 6 Master Room Categories (STD-K, DLX-K, DLX-T, JUNIOR, EXEC, PRES)         │
-             │  - ACID Multi-Document Transactions for Reservation Locking                   │
+             │  - Transactions and one lock for everything that gives out rooms              │
              └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -61,7 +61,7 @@ Grand View Hotel & Suites is architected as a commercial-grade, decoupled web ap
 ### 2. Core Design Principles
 
 1. **Single Source of Truth Inventory**:
-   - Both the public booking engine and the front desk interact with the exact same `Room` and `Reservation` collections.
+   - Both the public booking engine and the front desk interact with the exact same `rooms` and `reservations` tables.
    - An online guest booking a Junior Suite instantly flags the inventory unavailable on the Front Desk Tape Chart in real time.
 2. **Server-Authoritative Pricing & Taxes**:
    - The frontend never dictates prices, taxes, or discounts. The backend computes:
@@ -71,7 +71,7 @@ Grand View Hotel & Suites is architected as a commercial-grade, decoupled web ap
 3. **Double-Booking Prevention Algorithm**:
    - Two stays overlap if and only if:
      $$\max(\text{checkIn}_A, \text{checkIn}_B) < \min(\text{checkOut}_A, \text{checkOut}_B)$$
-   - Active reservations with statuses `CONFIRMED`, `CHECKED_IN`, or `GUARANTEED` lock room allocation.
+   - Active reservations with statuses `PENDING`, `CONFIRMED` or `CHECKED_IN` keep their room. An unpaid online booking keeps it for 60 minutes.
    - Rooms undergoing `MAINTENANCE` or `OUT_OF_SERVICE` are excluded from the available inventory pipeline.
 4. **Direct Charge to Room Folio (Cross-Department Ledger)**:
    - When a guest dines at the restaurant, the POS queries in-house guests by room number.
@@ -84,15 +84,15 @@ Grand View Hotel & Suites is architected as a commercial-grade, decoupled web ap
 ```
 Hotel/
 ├── backend/
+│   ├── drizzle/             # Database migrations
 │   ├── src/
-│   │   ├── config/          # MongoDB connection with resilient failover
+│   │   ├── config/          # Secrets from the environment
 │   │   ├── controllers/     # Public, PMS, Auth, and POS controllers
+│   │   ├── db/              # PostgreSQL tables, relations, connection and transactions
 │   │   ├── middleware/      # JWT verification, RBAC guard, error handling
-│   │   ├── models/          # Mongoose schemas (Room, Reservation, Folio, etc.)
 │   │   ├── routes/          # Express route definitions
 │   │   ├── services/        # Availability, Folio, Payment, Email services
-│   │   ├── seed.ts          # Realistic seed generator (32 rooms, 25 guests, stays)
-│   │   ├── test-availability.ts # Automated test suite
+│   │   ├── scripts/         # Migrate, demo data, availability checks, copy from MongoDB
 │   │   └── server.ts        # App entry point
 │   ├── package.json
 │   └── tsconfig.json

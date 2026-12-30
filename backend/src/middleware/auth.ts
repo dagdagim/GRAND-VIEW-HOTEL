@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { User, IUser, UserRole, AuditLog } from '../models/index.js';
+import { eq } from 'drizzle-orm';
+import { auditLogs, db, User, UserRole, users } from '../db/index.js';
 import { jwtSecret } from '../config/secrets.js';
 
 export interface AuthenticatedRequest extends Request {
-  user?: IUser;
+  user?: User;
 }
 
 
@@ -23,7 +24,7 @@ export const authenticate = async (
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, jwtSecret()) as { id: string; email: string; role: UserRole };
 
-    const user = await User.findById(decoded.id).select('-password');
+    const user = await db().query.users.findFirst({ where: eq(users._id, String(decoded.id)) });
     if (!user || !user.isActive) {
       res.status(401).json({ error: 'User not found or account is deactivated.' });
       return;
@@ -66,15 +67,17 @@ export const logAuditAction = async (
   details?: string
 ): Promise<void> => {
   try {
-    await AuditLog.create({
-      user: req.user?._id,
-      userName: req.user?.name || 'System / Public',
-      action,
-      resource,
-      resourceId,
-      details,
-      ipAddress: req.ip || req.socket.remoteAddress
-    });
+    await db()
+      .insert(auditLogs)
+      .values({
+        userId: req.user?._id,
+        userName: req.user?.name || 'System / Public',
+        action,
+        resource,
+        resourceId,
+        details,
+        ipAddress: req.ip || req.socket.remoteAddress
+      });
   } catch (e) {
     console.error('Audit logging failed:', e);
   }

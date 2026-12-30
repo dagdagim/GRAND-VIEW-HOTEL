@@ -26,8 +26,8 @@ In a production environment, the frontend is served as optimized static assets v
                                                      │
                                                      ▼
                                          ┌───────────────────────┐
-                                         │  MongoDB Replica Set  │
-                                         │     (Port 27017)      │
+                                         │      PostgreSQL       │
+                                         │      (Port 5432)      │
                                          └───────────────────────┘
 ```
 
@@ -40,11 +40,11 @@ In a production environment, the frontend is served as optimized static assets v
 NODE_ENV=production
 PORT=5000
 
-# Database Connection (MongoDB URI with replica set and auth)
-MONGODB_URI=mongodb://admin:password123@127.0.0.1:27017/hotel_pms?authSource=admin
+# Address of the PostgreSQL database. Managed databases need ?sslmode=require at the end
+DATABASE_URL=postgres://<user>:<password>@<host>:5432/hotel_pms
 
 # JWT Security
-JWT_SECRET=super_secret_production_key_gvh_2026_hotel_pms
+JWT_SECRET=<a long random text>
 JWT_EXPIRES_IN=24h
 
 # Hotel Fiscal Parameters
@@ -68,18 +68,16 @@ VITE_API_URL=/api
 version: '3.8'
 
 services:
-  mongodb:
-    image: mongo:7.0
-    container_name: gvh_mongodb
+  postgres:
+    image: postgres:16-alpine
+    container_name: gvh_postgres
     restart: always
     environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: password123
-      MONGO_INITDB_DATABASE: hotel_pms
+      POSTGRES_USER: gvh
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: hotel_pms
     volumes:
-      - mongo_data:/data/db
-    ports:
-      - "27017:27017"
+      - postgres_data:/var/lib/postgresql/data
 
   backend:
     build:
@@ -90,10 +88,10 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - MONGODB_URI=mongodb://admin:password123@mongodb:27017/hotel_pms?authSource=admin
-      - JWT_SECRET=production_secure_gvh_key_2026
+      - DATABASE_URL=postgres://gvh:${DB_PASSWORD}@postgres:5432/hotel_pms
+      - JWT_SECRET=${JWT_SECRET}
     depends_on:
-      - mongodb
+      - postgres
     ports:
       - "5000:5000"
 
@@ -109,8 +107,12 @@ services:
       - backend
 
 volumes:
-  mongo_data:
+  postgres_data:
 ```
+
+Put `DB_PASSWORD` and `JWT_SECRET` in a `.env` file next to the compose file; Docker Compose reads it. Never commit that file.
+
+Before the first start, and after every update, run `npm run db:migrate` in `backend/` with the production `DATABASE_URL`.
 
 ---
 
@@ -161,15 +163,18 @@ server {
 
 ### 5. Automated Database Backups
 
-Daily cron job to execute non-blocking hot backups using `mongodump`:
+Daily cron job that saves the database with `pg_dump` while the hotel keeps working:
 ```bash
 #!/bin/bash
-BACKUP_DIR="/backups/mongodb"
+set -euo pipefail
+BACKUP_DIR="/backups/postgres"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 mkdir -p "$BACKUP_DIR"
 
-mongodump --uri="mongodb://admin:password123@127.0.0.1:27017/hotel_pms?authSource=admin" --gzip --archive="$BACKUP_DIR/hotel_pms_$TIMESTAMP.gz"
+pg_dump "$DATABASE_URL" --format=custom --file="$BACKUP_DIR/hotel_pms_$TIMESTAMP.dump"
 
 # Retain last 30 days only
-find "$BACKUP_DIR" -type f -name "hotel_pms_*.gz" -mtime +30 -delete
+find "$BACKUP_DIR" -type f -name "hotel_pms_*.dump" -mtime +30 -delete
 ```
+
+To put a backup back into an empty database: `pg_restore --no-owner --dbname="$DATABASE_URL" hotel_pms_<timestamp>.dump`

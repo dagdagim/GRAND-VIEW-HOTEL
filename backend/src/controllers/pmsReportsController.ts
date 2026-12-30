@@ -1,8 +1,18 @@
 import { Response } from 'express';
-import { AuditLog, HousekeepingTask, MaintenanceTicket, RestaurantOrder, RestaurantTable, Room, Stay } from '../models/index.js';
+import { and, asc, desc, eq, gte, inArray, lt, ne } from 'drizzle-orm';
+import {
+  auditLogs,
+  db,
+  housekeepingTasks,
+  maintenanceTickets,
+  restaurantOrders,
+  restaurantTables,
+  rooms,
+  stays
+} from '../db/index.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
 import { buildReport } from '../services/reportService.js';
-import { syncReservedRooms } from '../services/roomService.js';
+import { OPEN_REPAIR, syncReservedRooms } from '../services/roomService.js';
 import { getTodaysMovements } from './pmsFrontDeskController.js';
 import { addDays, dayStart, hotelDay } from '../utils/hotelTime.js';
 import { sendError } from '../utils/http.js';
@@ -18,36 +28,50 @@ export const getDashboardSummary = async (req: AuthenticatedRequest, res: Respon
     const today = hotelDay();
     await syncReservedRooms();
 
-    const [rooms, { arrivals, departures }, inHouseStays, todayOrders, tables, hkTasks, openMaintenanceCount, report, auditLogs] =
+    const [allRooms, { arrivals, departures }, inHouseStays, todayOrders, tables, hkTasks, openMaintenanceCount, report, recentLogs] =
       await Promise.all([
-        Room.find({ isActive: true }).populate('roomType').sort({ floor: 1, roomNumber: 1 }),
+        db().query.rooms.findMany({
+          where: eq(rooms.isActive, true),
+          with: { roomType: true },
+          orderBy: [asc(rooms.floor), asc(rooms.roomNumber)]
+        }),
         getTodaysMovements(),
         seesGuests
-          ? Stay.find({ status: 'IN_HOUSE' }).populate('guest').populate('room').populate('reservation').sort({ checkInTime: -1 }).limit(10)
+          ? db().query.stays.findMany({
+              where: eq(stays.status, 'IN_HOUSE'),
+              with: { guest: true, room: true, reservation: true },
+              orderBy: desc(stays.checkInTime),
+              limit: 10
+            })
           : [],
         seesRestaurant
-          ? RestaurantOrder.find({ createdAt: { $gte: dayStart(today), $lt: dayStart(addDays(today, 1)) } })
-              .populate('table')
-              .populate('room')
-              .sort({ createdAt: -1 })
+          ? db().query.restaurantOrders.findMany({
+              where: and(
+                gte(restaurantOrders.createdAt, dayStart(today)),
+                lt(restaurantOrders.createdAt, dayStart(addDays(today, 1)))
+              ),
+              with: { table: true, room: true, items: true },
+              orderBy: desc(restaurantOrders.createdAt)
+            })
           : [],
-        RestaurantTable.find().sort({ tableNumber: 1 }),
-        HousekeepingTask.find({ stage: { $ne: 'READY' } })
-          .populate('room')
-          .populate('assignedStaff', 'name email')
-          .sort({ createdAt: -1 })
-          .limit(10),
-        MaintenanceTicket.countDocuments({ status: { $in: ['OPEN', 'ASSIGNED', 'IN_PROGRESS'] } }),
+        db().select().from(restaurantTables).orderBy(asc(restaurantTables.tableNumber)),
+        db().query.housekeepingTasks.findMany({
+          where: ne(housekeepingTasks.stage, 'READY'),
+          with: { room: true, assignedStaff: { columns: { _id: true, name: true, email: true } } },
+          orderBy: desc(housekeepingTasks.createdAt),
+          limit: 10
+        }),
+        db().$count(maintenanceTickets, inArray(maintenanceTickets.status, OPEN_REPAIR)),
         seesMoney ? buildReport(today, today) : null,
-        isManager ? AuditLog.find().sort({ createdAt: -1 }).limit(8) : []
+        isManager ? db().select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(8) : []
       ]);
 
-    const withStatus = (...statuses: string[]) => rooms.filter((room) => statuses.includes(room.status)).length;
-    const dirtyRooms = rooms.filter((room) => room.cleanStatus === 'DIRTY' && room.status !== 'CLEANING');
-    const cleaningRooms = rooms.filter((room) => room.status === 'CLEANING');
-    const cleanCount = rooms.filter((room) => room.cleanStatus === 'CLEAN').length;
-    const inspectedCount = rooms.filter((room) => room.cleanStatus === 'INSPECTED').length;
-    const totalRooms = rooms.length;
+    const withStatus = (...statuses: string[]) => allRooms.filter((room) => statuses.includes(room.status)).length;
+    const dirtyRooms = allRooms.filter((room) => room.cleanStatus === 'DIRTY' && room.status !== 'CLEANING');
+    const cleaningRooms = allRooms.filter((room) => room.status === 'CLEANING');
+    const cleanCount = allRooms.filter((room) => room.cleanStatus === 'CLEAN').length;
+    const inspectedCount = allRooms.filter((room) => room.cleanStatus === 'INSPECTED').length;
+    const totalRooms = allRooms.length;
     const occupiedRooms = withStatus('OCCUPIED');
     const percentOfRooms = (count: number) => (totalRooms ? Math.round((count / totalRooms) * 100) : 0);
     const restaurantRevenueToday = todayOrders
@@ -105,7 +129,7 @@ export const getDashboardSummary = async (req: AuthenticatedRequest, res: Respon
         progressPct: percentOfRooms(cleanCount + inspectedCount),
         tasks: hkTasks
       },
-      ...(isManager && { manager: { recentAuditLogs: auditLogs } })
+      ...(isManager && { manager: { recentAuditLogs: recentLogs } })
     });
   } catch (error) {
     sendError(res, error);

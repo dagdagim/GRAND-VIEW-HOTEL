@@ -1,65 +1,81 @@
 import { Response } from 'express';
-import { Folio, Guest, IReservation, IRoomType, Reservation, Room, RoomType } from '../models/index.js';
+import { and, asc, desc, eq, gte, inArray, lte, or } from 'drizzle-orm';
+import {
+  changeRoomPlan,
+  contains,
+  db,
+  folios,
+  Guest,
+  guests,
+  matchesWords,
+  Reservation,
+  reservations,
+  rooms,
+  RoomType,
+  roomTypes,
+  sameText
+} from '../db/index.js';
 import { AuthenticatedRequest, logAuditAction } from '../middleware/auth.js';
 import { AvailabilityService } from '../services/availabilityService.js';
 import { endBooking, endingTerms } from '../services/bookingEndService.js';
 import { EmailService } from '../services/emailService.js';
-import { FolioService } from '../services/folioService.js';
+import { billParts, FolioService } from '../services/folioService.js';
 import { PaymentService } from '../services/paymentService.js';
 import { assertFits, createReservation, readStayDates } from '../services/reservationService.js';
 import { syncReservedRooms } from '../services/roomService.js';
 import { applyStayChange, planStayChange } from '../services/stayChangeService.js';
 import { assertRoomReady, checkIn, emailPasscode } from '../services/stayService.js';
 import { dayKey, hotelDay, nightsBetween, parseStayDate } from '../utils/hotelTime.js';
-import { HttpError, searchRegex, sendError } from '../utils/http.js';
+import { HttpError, sendError } from '../utils/http.js';
 import { getRates, priceOf, round2 } from '../utils/pricing.js';
 
-/** Filter for guests, booking numbers and rooms matching a search. */
-export const reservationSearch = async (search: string) => {
-  const words = search.trim().split(/\s+/).slice(0, 4).map(searchRegex);
-  const [guests, rooms] = await Promise.all([
-    Guest.find({
-      $and: words.map((word) => ({ $or: [{ firstName: word }, { lastName: word }, { phone: word }, { email: word }] }))
-    })
-      .limit(500)
-      .select('_id'),
-    Room.find({ roomNumber: search.trim() }).select('_id')
-  ]);
-  return {
-    guestIds: guests.map((guest) => guest._id),
-    roomIds: rooms.map((room) => room._id),
-    number: searchRegex(search.replace('#', ''))
-  };
+/** Ids of the guests found by a name, phone or email, and of a room by its number, for use inside a filter. */
+export const guestsNamed = (search: string) =>
+  db()
+    .select({ id: guests._id })
+    .from(guests)
+    .where(matchesWords(search, [guests.firstName, guests.lastName, guests.phone, guests.email]));
+export const roomsNumbered = (search: string) => db().select({ id: rooms._id }).from(rooms).where(eq(rooms.roomNumber, search.trim()));
+
+const findReservation = async (id: string): Promise<Reservation> => {
+  const reservation = await db().query.reservations.findFirst({ where: eq(reservations._id, id) });
+  if (!reservation) throw new HttpError(404, 'Booking not found.');
+  return reservation;
 };
 
 export const listReservations = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { source, status, search, startDate, endDate } = req.query;
+    const { source, status, startDate, endDate } = req.query;
+    const search = String(req.query.search || '').trim();
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
-    const filter: any = {};
-
-    if (source && source !== 'ALL') filter.source = String(source);
-    if (status && status !== 'ALL') filter.status = String(status);
     const from = parseStayDate(startDate);
     const to = parseStayDate(endDate);
-    if (from || to) filter.checkInDate = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
-    if (search) {
-      const { guestIds, roomIds, number } = await reservationSearch(String(search));
-      filter.$or = [{ bookingNumber: number }, { guest: { $in: guestIds } }, { assignedRoom: { $in: roomIds } }];
-    }
+    const filter = and(
+      source && source !== 'ALL' ? eq(reservations.source, source as Reservation['source']) : undefined,
+      status && status !== 'ALL' ? eq(reservations.status, status as Reservation['status']) : undefined,
+      from ? gte(reservations.checkInDate, from) : undefined,
+      to ? lte(reservations.checkInDate, to) : undefined,
+      search
+        ? or(
+            contains(reservations.bookingNumber, search.replace('#', '')),
+            inArray(reservations.guestId, guestsNamed(search)),
+            inArray(reservations.assignedRoomId, roomsNumbered(search))
+          )
+        : undefined
+    );
 
-    const [total, reservations] = await Promise.all([
-      Reservation.countDocuments(filter),
-      Reservation.find(filter)
-        .populate('guest')
-        .populate('roomType')
-        .populate('assignedRoom')
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
+    const [total, found] = await Promise.all([
+      db().$count(reservations, filter),
+      db().query.reservations.findMany({
+        where: filter,
+        with: { guest: true, roomType: true, assignedRoom: true },
+        orderBy: desc(reservations.createdAt),
+        limit,
+        offset: (page - 1) * limit
+      })
     ]);
-    res.json({ total, page, pages: Math.max(1, Math.ceil(total / limit)), reservations });
+    res.json({ total, page, pages: Math.max(1, Math.ceil(total / limit)), reservations: found });
   } catch (error) {
     sendError(res, error);
   }
@@ -67,13 +83,12 @@ export const listReservations = async (req: AuthenticatedRequest, res: Response)
 
 export const getReservationDetails = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const reservation = await Reservation.findById(req.params.id)
-      .populate('guest')
-      .populate('roomType')
-      .populate('assignedRoom')
-      .populate('stayRef');
-    if (!reservation) throw new HttpError(404, 'Booking not found.');
-    const folio = await Folio.findOne({ reservation: reservation._id }).populate('payments');
+    const found = await db().query.reservations.findFirst({
+      where: eq(reservations._id, req.params.id),
+      with: { guest: true, roomType: true, assignedRoom: true, stay: true, folio: { with: billParts } }
+    });
+    if (!found) throw new HttpError(404, 'Booking not found.');
+    const { folio, ...reservation } = found;
     const isOpen = reservation.status === 'PENDING' || reservation.status === 'CONFIRMED';
     res.json({ reservation, folio, terms: isOpen ? await endingTerms(reservation) : null });
   } catch (error) {
@@ -84,13 +99,12 @@ export const getReservationDetails = async (req: AuthenticatedRequest, res: Resp
 const DESK_METHODS = ['CASH', 'CREDIT_CARD', 'TELEBIRR', 'BANK_TRANSFER'];
 const DESK_SOURCES = ['PHONE', 'EMAIL', 'TRAVEL_AGENT', 'CORPORATE', 'OTHER'];
 
-const exactly = (text: string): RegExp => new RegExp(`^${searchRegex(text).source}$`, 'i');
-
-/** Save a booking that staff take for a guest: finds or adds the guest, holds the room, records the deposit. */
+/** Save a booking that staff take for a guest: finds or adds the guest, holds the room, records the deposit.
+ *  Must run inside changeRoomPlan, so that nothing is left behind when a step fails. */
 const bookForGuest = async (
   req: AuthenticatedRequest,
-  options: { source: IReservation['source']; roomType: IRoomType; roomId?: string; checkInDate: Date; checkOutDate: Date }
-) => {
+  options: { source: Reservation['source']; roomType: RoomType; roomId?: string; checkInDate: Date; checkOutDate: Date }
+): Promise<{ reservation: Reservation; guest: Guest; deposit: number }> => {
   const { guest: guestInfo = {}, specialRequests, arrivalTime } = req.body;
   const firstName = String(guestInfo.firstName || '').trim();
   const lastName = String(guestInfo.lastName || '').trim();
@@ -109,26 +123,37 @@ const bookForGuest = async (
   assertFits(options.roomType, adults, children);
 
   // Same person only when the name matches too: families and companies share phones and emails
-  const sameName = { firstName: exactly(firstName), lastName: exactly(lastName) };
-  let guest = await Guest.findOne({ ...sameName, $or: [{ phone }, ...(email ? [{ email }] : [])] });
+  let [guest] = await db()
+    .select()
+    .from(guests)
+    .where(
+      and(
+        sameText(guests.firstName, firstName),
+        sameText(guests.lastName, lastName),
+        or(eq(guests.phone, phone), email ? eq(guests.email, email) : undefined)
+      )
+    )
+    .limit(1);
   if (!guest) {
-    guest = await Guest.create({
-      firstName,
-      lastName,
-      phone,
-      email: email || `walkin-${Date.now()}@hotel.guest`,
-      idType: guestInfo.idType || 'PASSPORT',
-      idNumber: String(guestInfo.idNumber || '').trim() || (options.source === 'WALK_IN' ? 'WALK-IN' : undefined),
-      nationality: guestInfo.nationality || 'Ethiopian'
-    });
+    [guest] = await db()
+      .insert(guests)
+      .values({
+        firstName,
+        lastName,
+        phone,
+        email: email || `walkin-${Date.now()}@hotel.guest`,
+        idType: guestInfo.idType || 'PASSPORT',
+        idNumber: String(guestInfo.idNumber || '').trim() || (options.source === 'WALK_IN' ? 'WALK-IN' : undefined),
+        nationality: guestInfo.nationality || 'Ethiopian'
+      })
+      .returning();
   } else if (email && guest.email !== email) {
-    guest.email = email;
-    await guest.save();
+    [guest] = await db().update(guests).set({ email }).where(eq(guests._id, guest._id)).returning();
   }
 
   const reservation = await createReservation({
     ...options,
-    guestId: guest._id as any,
+    guestId: guest._id,
     adults,
     children,
     status: 'CONFIRMED',
@@ -138,24 +163,22 @@ const bookForGuest = async (
   });
   const { total } = reservation.pricing;
   if (deposit > total) {
-    await Reservation.deleteOne({ _id: reservation._id });
     throw new HttpError(400, `The payment must be between 0 and the total of ETB ${total.toLocaleString('en-US')}.`);
   }
 
-  const folio = await FolioService.ensureFolio(reservation, reservation.assignedRoom);
+  const folio = await FolioService.ensureFolio(reservation);
   if (deposit > 0) {
-    const payment = await PaymentService.initializePayment({
-      folioId: String(folio._id),
-      reservationId: String(reservation._id),
-      guestId: String(guest._id),
+    await PaymentService.recordPayment({
+      folioId: folio._id,
+      reservationId: reservation._id,
+      guestId: guest._id,
       amount: deposit,
       paymentMethod,
       notes: options.source === 'WALK_IN' ? 'Walk-in payment' : 'Deposit for the booking',
-      processedBy: String(req.user?._id)
+      processedById: req.user?._id
     });
-    await PaymentService.confirmPayment(String(payment._id));
   }
-  return { reservation: (await Reservation.findById(reservation._id))!, guest, deposit };
+  return { reservation: await findReservation(reservation._id), guest, deposit };
 };
 
 export const createWalkInReservation = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -163,40 +186,44 @@ export const createWalkInReservation = async (req: AuthenticatedRequest, res: Re
     const { roomId, checkInNow = false, keyCardsIssued } = req.body;
     if (!roomId) throw new HttpError(400, 'Please choose a room.');
     const { checkInDate, checkOutDate } = readStayDates(req.body.checkInDate, req.body.checkOutDate);
-    const room = await Room.findById(roomId);
-    const roomType = room && (await RoomType.findById(room.roomType));
-    if (!room || !roomType) throw new HttpError(404, 'Room not found.');
+    const room = await db().query.rooms.findFirst({ where: eq(rooms._id, String(roomId)), with: { roomType: true } });
+    if (!room) throw new HttpError(404, 'Room not found.');
     if (checkInNow) {
       if (checkInDate > hotelDay()) throw new HttpError(400, 'A walk-in check-in must start today.');
       assertRoomReady(room);
     }
 
-    const { reservation, guest, deposit } = await bookForGuest(req, {
-      source: 'WALK_IN',
-      roomType,
-      roomId: String(room._id),
-      checkInDate,
-      checkOutDate
+    // When the check-in fails, the booking is not kept either, so staff can simply try again
+    const { reservation, guest, deposit, stay } = await changeRoomPlan(async () => {
+      const booking = await bookForGuest(req, {
+        source: 'WALK_IN',
+        roomType: room.roomType,
+        roomId: room._id,
+        checkInDate,
+        checkOutDate
+      });
+      if (!checkInNow) return { ...booking, stay: undefined };
+      const arrived = await checkIn(booking.reservation._id, {
+        roomId: room._id,
+        keyCards: Number(keyCardsIssued) || 1,
+        staffId: req.user?._id
+      });
+      return { ...booking, reservation: arrived.reservation, stay: arrived.stay };
     });
     await logAuditAction(
       req,
       'WALK_IN_RESERVATION',
       'Reservation',
-      String(reservation._id),
+      reservation._id,
       `Walk-in booking #${reservation.bookingNumber} for ${guest.fullName} in Room ${room.roomNumber}. Paid ETB ${deposit}`
     );
 
     let message = `Booking #${reservation.bookingNumber} was made for Room ${room.roomNumber}.`;
-    let guestAccessCode: string | undefined;
-    if (checkInNow) {
-      const { stay } = await checkIn(reservation, String(room._id), {
-        keyCards: Number(keyCardsIssued) || 1,
-        staffId: req.user?._id as any
-      });
-      const { sentTo } = await emailPasscode(stay, room);
-      guestAccessCode = stay.guestAccessCode;
+    const guestAccessCode = stay?.guestAccessCode;
+    if (stay) {
+      const { sentTo } = await emailPasscode(stay);
       message = `${guest.fullName} is checked in to Room ${room.roomNumber}.${sentTo ? ` The passcode was emailed to ${sentTo}.` : ` Room passcode: ${guestAccessCode}.`}`;
-      await logAuditAction(req, 'CHECK_IN_GUEST', 'Stay', String(stay._id), `Checked in walk-in guest ${guest.fullName} to Room ${room.roomNumber}`);
+      await logAuditAction(req, 'CHECK_IN_GUEST', 'Stay', stay._id, `Checked in walk-in guest ${guest.fullName} to Room ${room.roomNumber}`);
     }
     res.status(201).json({ message, reservation, guestAccessCode });
   } catch (error) {
@@ -218,9 +245,11 @@ export const listAvailability = async (req: AuthenticatedRequest, res: Response)
       AvailabilityService.getAvailabilityForDateRange(checkInDate, checkOutDate, 1, except),
       getRates()
     ]);
-    const rooms = await Room.find({ _id: { $in: types.flatMap((type) => type.freeRoomIds) } })
-      .select('roomNumber floor roomType')
-      .sort({ roomNumber: 1 });
+    const freeRooms = await db()
+      .select({ _id: rooms._id, roomNumber: rooms.roomNumber, floor: rooms.floor, roomTypeId: rooms.roomTypeId })
+      .from(rooms)
+      .where(inArray(rooms._id, types.flatMap((type) => type.freeRoomIds)))
+      .orderBy(asc(rooms.roomNumber));
     res.json({
       nights,
       types: types.map((type) => ({
@@ -231,7 +260,7 @@ export const listAvailability = async (req: AuthenticatedRequest, res: Response)
         maxChildren: type.maxChildren,
         free: type.availableRoomsCount,
         total: priceOf(type.basePrice * nights, rates).total,
-        rooms: type.availableRoomsCount > 0 ? rooms.filter((room) => String(room.roomType) === type.roomTypeId) : []
+        rooms: type.availableRoomsCount > 0 ? freeRooms.filter((room) => room.roomTypeId === type.roomTypeId) : []
       }))
     });
   } catch (error) {
@@ -245,20 +274,25 @@ export const createStaffReservation = async (req: AuthenticatedRequest, res: Res
     const { source, roomTypeId, roomId } = req.body;
     if (!DESK_SOURCES.includes(source)) throw new HttpError(400, 'Please choose how the booking came in.');
     const { checkInDate, checkOutDate } = readStayDates(req.body.checkInDate, req.body.checkOutDate);
-    const roomType = roomTypeId && (await RoomType.findOne({ _id: String(roomTypeId), isActive: true }));
+    const roomType = await db().query.roomTypes.findFirst({
+      where: and(eq(roomTypes._id, String(roomTypeId || '')), eq(roomTypes.isActive, true))
+    });
     if (!roomType) throw new HttpError(400, 'Please choose a room type.');
-    if (roomId && !(await Room.exists({ _id: String(roomId), roomType: roomType._id }))) {
+    if (roomId && (await db().$count(rooms, and(eq(rooms._id, String(roomId)), eq(rooms.roomTypeId, roomType._id)))) === 0) {
       throw new HttpError(400, 'Please choose a room of this type.');
     }
 
-    const { reservation, guest, deposit } = await bookForGuest(req, {
-      source,
-      roomType,
-      roomId: roomId ? String(roomId) : undefined,
-      checkInDate,
-      checkOutDate
+    const { reservation, guest, deposit } = await changeRoomPlan(async () => {
+      const booking = await bookForGuest(req, {
+        source,
+        roomType,
+        roomId: roomId ? String(roomId) : undefined,
+        checkInDate,
+        checkOutDate
+      });
+      await syncReservedRooms();
+      return booking;
     });
-    await syncReservedRooms();
     const hasEmail = !guest.email.endsWith('@hotel.guest');
     const sent = hasEmail && (await EmailService.sendBookingConfirmation(reservation, guest, roomType)).success;
 
@@ -266,7 +300,7 @@ export const createStaffReservation = async (req: AuthenticatedRequest, res: Res
       req,
       'CREATE_RESERVATION',
       'Reservation',
-      String(reservation._id),
+      reservation._id,
       `Booking #${reservation.bookingNumber} (${source}) for ${guest.fullName}, ${dayKey(checkInDate)} to ${dayKey(checkOutDate)}. Paid ETB ${deposit}`
     );
     res.status(201).json({
@@ -283,8 +317,7 @@ export const changeReservation = async (req: AuthenticatedRequest, res: Response
   try {
     const { checkInDate, checkOutDate, adults, children, roomTypeId, roomId, moveOthers, preview } = req.body;
     const change = { checkInDate, checkOutDate, adults, children, roomTypeId, roomId, moveOthers: moveOthers === true };
-    const reservation = await Reservation.findById(req.params.id);
-    if (!reservation) throw new HttpError(404, 'Booking not found.');
+    const reservation = await findReservation(req.params.id);
 
     if (preview) {
       const plan = await planStayChange(reservation, change);
@@ -298,7 +331,7 @@ export const changeReservation = async (req: AuthenticatedRequest, res: Response
         difference: plan.difference,
         balance: plan.balance,
         moves: plan.moves.map(({ reservation: other, room }) => ({
-          guestName: `${(other.guest as any).firstName} ${(other.guest as any).lastName}`,
+          guestName: `${other.guest.firstName} ${other.guest.lastName}`,
           bookingNumber: other.bookingNumber,
           checkInDate: other.checkInDate,
           newRoomNumber: room.roomNumber
@@ -307,15 +340,15 @@ export const changeReservation = async (req: AuthenticatedRequest, res: Response
       return;
     }
 
-    const before = `${dayKey(hotelDay(reservation.checkInDate))} to ${dayKey(hotelDay(reservation.checkOutDate))}`;
-    const { plan, reservation: changed } = await applyStayChange(reservation, change);
+    const before = `${dayKey(reservation.checkInDate)} to ${dayKey(reservation.checkOutDate)}`;
+    const { plan, reservation: changed } = await applyStayChange(reservation._id, change);
     const after = `${dayKey(plan.checkInDate)} to ${dayKey(plan.checkOutDate)}`;
     const birr = (amount: number) => `ETB ${Math.abs(amount).toLocaleString('en-US')}`;
     await logAuditAction(
       req,
       'CHANGE_RESERVATION',
       'Reservation',
-      String(changed._id),
+      changed._id,
       `Changed booking #${changed.bookingNumber}: ${before} is now ${after}, Room ${plan.room.roomNumber}, total ${birr(plan.oldTotal)} is now ${birr(changed.pricing.total)}`
     );
     for (const { reservation: other, from, room } of plan.moves) {
@@ -323,7 +356,7 @@ export const changeReservation = async (req: AuthenticatedRequest, res: Response
         req,
         'ASSIGN_ROOM',
         'Reservation',
-        String(other._id),
+        other._id,
         `Booking #${other.bookingNumber} moved from Room ${from} to Room ${room.roomNumber} because the guest before it stays longer`
       );
     }
@@ -344,8 +377,7 @@ const endReservation =
     try {
       const isNoShow = status === 'NO_SHOW';
       const reason = String(req.body.reason || '').trim() || (isNoShow ? 'Guest did not arrive' : 'Guest asked to cancel');
-      const reservation = await Reservation.findById(req.params.id);
-      if (!reservation) throw new HttpError(404, 'Booking not found.');
+      const reservation = await findReservation(req.params.id);
       if (reservation.status === 'CHECKED_IN') {
         throw new HttpError(400, 'This guest is in house. Please check them out instead.');
       }
@@ -360,13 +392,13 @@ const endReservation =
         throw new HttpError(403, 'Only a manager can leave out the fee. Please ask a manager.');
       }
 
-      const { folio, fee } = await endBooking(reservation, { status, reason, chargeFee: !waived, staffId: req.user?._id as any });
+      const { folio, fee } = await endBooking(reservation, { status, reason, chargeFee: !waived, staffId: req.user?._id });
       const birr = (amount: number) => `ETB ${amount.toLocaleString('en-US')}`;
       await logAuditAction(
         req,
         isNoShow ? 'MARK_NO_SHOW' : 'CANCEL_RESERVATION',
         'Reservation',
-        String(reservation._id),
+        reservation._id,
         `${isNoShow ? 'No-show' : 'Cancelled booking'} #${reservation.bookingNumber}: ${reason}. Fee ${birr(fee)}${waived ? `, left out by a manager (${birr(due)})` : ''}`
       );
 
@@ -378,7 +410,7 @@ const endReservation =
             : '';
       res.json({
         message: `Booking #${reservation.bookingNumber} ${isNoShow ? 'is marked as a no-show' : 'was cancelled'}.${fee > 0 ? ` A fee of ${birr(fee)} was charged.` : ''}${money}`,
-        reservation: await Reservation.findById(reservation._id),
+        reservation: await findReservation(reservation._id),
         folio
       });
     } catch (error) {
@@ -392,20 +424,14 @@ export const markNoShow = endReservation('NO_SHOW');
 /** Rooms that are free for all the nights of a booking. */
 export const listRoomsForReservation = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const reservation = await Reservation.findById(req.params.id);
-    if (!reservation) throw new HttpError(404, 'Booking not found.');
-    const rooms = await Room.find({ isActive: true }).populate('roomType').sort({ roomNumber: 1 });
-    const free = await Promise.all(
-      rooms.map((room) =>
-        AvailabilityService.isRoomAvailable(
-          String(room._id),
-          reservation.checkInDate,
-          reservation.checkOutDate,
-          String(reservation._id)
-        )
-      )
-    );
-    res.json({ rooms: rooms.filter((_, index) => free[index]) });
+    const { _id, checkInDate, checkOutDate } = await findReservation(req.params.id);
+    const types = await AvailabilityService.getAvailabilityForDateRange(checkInDate, checkOutDate, 1, _id);
+    const free = await db().query.rooms.findMany({
+      where: inArray(rooms._id, types.flatMap((type) => type.freeRoomIds)),
+      with: { roomType: true },
+      orderBy: asc(rooms.roomNumber)
+    });
+    res.json({ rooms: free });
   } catch (error) {
     sendError(res, error);
   }
@@ -413,26 +439,29 @@ export const listRoomsForReservation = async (req: AuthenticatedRequest, res: Re
 
 export const assignRoom = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const reservation = await Reservation.findById(req.params.id);
-    if (!reservation) throw new HttpError(404, 'Booking not found.');
-    if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
-      throw new HttpError(400, 'A room can only be chosen before check-in. Use a room move for guests in house.');
-    }
-    const room = await Room.findById(req.body.roomId);
-    if (!room) throw new HttpError(404, 'Please choose a room.');
-    const free = await AvailabilityService.isRoomAvailable(
-      String(room._id),
-      reservation.checkInDate,
-      reservation.checkOutDate,
-      String(reservation._id)
+    const { reservation, room } = await changeRoomPlan(async () => {
+      const booking = await findReservation(req.params.id);
+      if (booking.status !== 'CONFIRMED' && booking.status !== 'PENDING') {
+        throw new HttpError(400, 'A room can only be chosen before check-in. Use a room move for guests in house.');
+      }
+      const chosen = await db().query.rooms.findFirst({ where: eq(rooms._id, String(req.body.roomId || '')) });
+      if (!chosen) throw new HttpError(404, 'Please choose a room.');
+      if (!(await AvailabilityService.isRoomAvailable(chosen._id, booking.checkInDate, booking.checkOutDate, booking._id))) {
+        throw new HttpError(409, `Room ${chosen.roomNumber} is not free for these dates.`);
+      }
+      await db().update(reservations).set({ assignedRoomId: chosen._id }).where(eq(reservations._id, booking._id));
+      await db().update(folios).set({ roomId: chosen._id }).where(eq(folios.reservationId, booking._id));
+      await syncReservedRooms();
+      return { reservation: await findReservation(booking._id), room: chosen };
+    });
+
+    await logAuditAction(
+      req,
+      'ASSIGN_ROOM',
+      'Reservation',
+      reservation._id,
+      `Room ${room.roomNumber} given to booking #${reservation.bookingNumber}`
     );
-    if (!free) throw new HttpError(409, `Room ${room.roomNumber} is not free for these dates.`);
-
-    reservation.assignedRoom = room._id as any;
-    await reservation.save();
-    await Promise.all([Folio.updateOne({ reservation: reservation._id }, { room: room._id }), syncReservedRooms()]);
-
-    await logAuditAction(req, 'ASSIGN_ROOM', 'Reservation', String(reservation._id), `Room ${room.roomNumber} given to booking #${reservation.bookingNumber}`);
     res.json({ message: `Room ${room.roomNumber} was given to booking #${reservation.bookingNumber}.`, reservation });
   } catch (error) {
     sendError(res, error);

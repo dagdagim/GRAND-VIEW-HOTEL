@@ -4,7 +4,7 @@ if (dns.setDefaultResultOrder) {
 }
 
 import nodemailer from 'nodemailer';
-import { AuditLog } from '../models/index.js';
+import { auditLogs, db } from '../db/index.js';
 
 export interface InRoomPasscodeEmailParams {
   toEmail: string;
@@ -447,14 +447,15 @@ export class EmailService {
       }
 
       // Record audit log asynchronously without blocking the email dispatch response
-      AuditLog.create({
-        userName: 'System Emailer',
-        action: 'SEND_IN_ROOM_PASSCODE_EMAIL',
-        resource: 'Guest',
-        details: `Dispatched in-room verification passcode [${passcode}] to ${toEmail} for Room ${roomNumber}`
-      }).catch((logErr: any) => {
-        console.warn('[EMAIL AUDIT LOG ERROR] Failed to record audit log:', logErr?.message);
-      });
+      await db()
+        .insert(auditLogs)
+        .values({
+          userName: 'System Emailer',
+          action: 'SEND_IN_ROOM_PASSCODE_EMAIL',
+          resource: 'Guest',
+          details: `Emailed the room passcode to ${toEmail} for Room ${roomNumber}`
+        })
+        .catch((error) => console.warn('[EMAIL AUDIT LOG ERROR] Failed to record audit log:', error.message));
 
       return {
         success: true,

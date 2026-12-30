@@ -35,13 +35,13 @@ The system implements 7 specialized operational roles to enforce the principle o
 
 ### 3. Concurrency & Race Condition Mitigation
 To eliminate race conditions when two customers attempt to book the last available suite simultaneously:
-1. Availability is verified at query time and immediately locked inside an ACID transaction during reservation creation.
-2. The availability service uses MongoDB `$match` and `$count` aggregations to guarantee atomic inventory evaluation.
+1. Availability is verified at query time and immediately locked inside a transaction during reservation creation.
+2. Everything that gives out or moves rooms runs one at a time behind a PostgreSQL lock (`changeRoomPlan`), and the database refuses a second guest in an occupied room.
 
 ---
 
 ### 4. Immutable Audit Trail
-Every critical operational event is automatically captured in the `audit_logs` collection:
+Every critical operational event is automatically captured in the `audit_logs` table:
 - Check-ins and check-outs
 - Room transfers
 - Manual price or status overrides
@@ -50,7 +50,7 @@ Every critical operational event is automatically captured in the `audit_logs` c
 
 Each audit event stores:
 - `timestamp`: UTC ISO date
-- `userId`: Operator ObjectId and role snapshot
+- `userId`: Id of the staff member
 - `action`: Specific action code (e.g. `CHECK_IN`, `ROOM_TRANSFER`)
 - `entity`: Target domain (e.g. `Room`, `Stay`, `Folio`)
 - `details`: Comprehensive before/after state diff or transaction payload
