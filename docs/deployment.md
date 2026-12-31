@@ -114,6 +114,8 @@ Put `DB_PASSWORD` and `JWT_SECRET` in a `.env` file next to the compose file; Do
 
 Before the first start, and after every update, run `npm run db:migrate` in `backend/` with the production `DATABASE_URL`.
 
+For a new, empty database, put `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `backend/.env` and run `npm run db:setup` once. It adds the settings, rooms, menu and one administrator, without guests or bookings. Never use `npm run seed` for a real hotel: it makes invented guests, and staff accounts whose passwords everybody can read in the code.
+
 ---
 
 ### 4. Nginx Reverse Proxy Configuration
@@ -189,3 +191,9 @@ Files in `/assets`, `/photos` and `/models` have a version in their name, so bro
 | `/assets/*` | `Cache-Control` | `public, max-age=31536000, immutable` |
 | `/photos/*` | `Cache-Control` | `public, max-age=31536000, immutable` |
 | `/models/*` | `Cache-Control` | `public, max-age=31536000, immutable` |
+
+## 3D pictures: only when the building or a room changes
+The files in `frontend/public/models` are ready to use; a deployment needs no extra step. To change the 3D hotel or a room, run the
+scripts in `frontend/scripts/3d` with Blender 5.3 (each file starts with its commands) and then, in `frontend`:
+`npm run models -- <folder with the results> <folder with the free models>`. The free models come from the pages in
+`frontend/scripts/3d/credits.json`.

@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "photos": "node scripts/photos.mjs"
+    "photos": "node scripts/photos.mjs",
+    "models": "node scripts/3d/pack.mjs"
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^6.0.1",

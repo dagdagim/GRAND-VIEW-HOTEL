@@ -4,9 +4,9 @@ These rules are for the guest website (`src/pages/public`, `Navbar`, `Footer`). 
 
 ## The idea
 
-An architect's model of the hotel, seen against the Entoto hills at the hour it really is in Addis Ababa.
-Every window is one of the 32 rooms. Choosing a room type lights those windows and slides the rooms out.
-The model is the one loud thing. Everything around it stays quiet.
+The hotel like a photo you can move in, seen against the Entoto hills at the hour it really is in Addis Ababa.
+Every window is one of the 32 rooms. Choosing a room type opens those curtains and puts the lamps on.
+The hotel is the one loud thing. Everything around it stays quiet.
 
 ## Colours (Tailwind names)
 
@@ -29,7 +29,7 @@ The model is the one loud thing. Everything around it stays quiet.
 
 ## Shape
 
-- Photos have square corners and go to the edge of their column. Controls have 3px corners. No shadows except on panels that float over the model.
+- Photos have square corners and go to the edge of their column. Controls have 3px corners. No shadows except on panels that float over the picture.
 - Every photo goes through `Picture` or `Photo` (`src/lib/photos.tsx`), which pick the smallest file for the screen and show a blurred preview at once. To add or replace photos, put the originals in a folder and run `npm run photos -- <folder>`. Only the first photo of a page gets `first`.
 - Text is left aligned. Sections are separated by space, not by boxes. Lists use hairlines.
 - The woven border (`.tilet`) marks the top of the footer and nothing else on the page.
@@ -46,6 +46,16 @@ The model is the one loud thing. Everything around it stays quiet.
 - The staff system moves quickly (about 0.3 s) and only to show what changed: a card slides to its new place, a number counts
   to its new value, the menu mark slides to the page that opened.
 - With "reduce motion" switched on, everything is simply there.
+
+## The 3D pictures
+
+- Light, shadows and surroundings are calculated once in Blender and stored as pictures (`scripts/3d`). The website only shows
+  them, so it stays quick on phones. No lights or shadows are calculated in the browser.
+- Everything has its real size and a real material. Free (CC0) models and materials are listed in `scripts/3d/credits.json`.
+- The picture is of an example building. Pages that show it say that the real building may look different.
+- Things move like in life: curtains slide, leaves sway, lamps glow up, the shuttle brakes. Nothing floats, spins or bounces.
+- White text over the evening and night pictures lies on `.sky-shade`. Measure the contrast on the real picture: 4.5 to 1 or more.
+- Phones get pictures of half the size. Without 3D, a picture of the evening takes its place.
 
 ## Staff system
 

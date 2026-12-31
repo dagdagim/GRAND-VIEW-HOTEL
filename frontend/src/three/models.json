@@ -1,0 +1,644 @@
+{
+ "shapes": {
+  "hotel": "hotel.0062a3.shapes",
+  "room-double": "room-double.276f2a.shapes",
+  "room-junior": "room-junior.74f401.shapes",
+  "room-king": "room-king.89cc77.shapes",
+  "room-presidential": "room-presidential.f6a181.shapes",
+  "room-single": "room-single.9d43bd.shapes",
+  "room-twin": "room-twin.ddc956.shapes"
+ },
+ "pictures": {
+  "view-midday": [
+   "view-midday.f1c718.avif",
+   "view-midday-half.073cff.avif"
+  ],
+  "view-night": [
+   "view-night.f73fbb.avif",
+   "view-night-half.3e8acf.avif"
+  ],
+  "trees-midday": [
+   "trees-midday.950327.avif",
+   "trees-midday-half.f73ce1.avif"
+  ],
+  "body-midday": [
+   "body-midday.f73a6f.avif",
+   "body-midday-half.73cc66.avif"
+  ],
+  "outer-midday": [
+   "outer-midday.a4e8af.avif",
+   "outer-midday-half.13538a.avif"
+  ],
+  "inner-midday": [
+   "inner-midday.8a2220.avif"
+  ],
+  "van-midday": [
+   "van-midday.87c34a.avif"
+  ],
+  "lamps-inner": [
+   "lamps-inner.8b4729.avif"
+  ],
+  "lamps-outer": [
+   "lamps-outer.82262f.avif"
+  ],
+  "mirror-midday": [
+   "mirror-midday.9efc14.avif"
+  ],
+  "tilet": [
+   "tilet-half.7a489e.avif"
+  ],
+  "room-double-color": [
+   "room-double-color.d7e75f.avif",
+   "room-double-color-half.699aff.avif"
+  ],
+  "room-double-day": [
+   "room-double-day.e7ddb1.avif",
+   "room-double-day-half.e7475a.avif"
+  ],
+  "room-double-night": [
+   "room-double-night.259d3a.avif",
+   "room-double-night-half.5e7d5e.avif"
+  ],
+  "outside-day": [
+   "outside-day.a6a02c.avif"
+  ],
+  "outside-night": [
+   "outside-night.9f94cb.avif"
+  ],
+  "teak": [
+   "teak.b334e1.avif"
+  ],
+  "oak": [
+   "oak.0d5c77.avif"
+  ],
+  "trees-evening": [
+   "trees-evening.357fa7.avif",
+   "trees-evening-half.a0ae10.avif"
+  ],
+  "view-evening": [
+   "view-evening.f9ca0e.avif",
+   "view-evening-half.02c86a.avif"
+  ],
+  "body-evening": [
+   "body-evening.e78586.avif",
+   "body-evening-half.ea5a21.avif"
+  ],
+  "outer-evening": [
+   "outer-evening.45172a.avif",
+   "outer-evening-half.ae648f.avif"
+  ],
+  "inner-evening": [
+   "inner-evening.57ed6e.avif"
+  ],
+  "van-evening": [
+   "van-evening.aa5c99.avif"
+  ],
+  "mirror-evening": [
+   "mirror-evening.69475b.avif"
+  ],
+  "trees-night": [
+   "trees-night.746dac.avif",
+   "trees-night-half.26c8ee.avif"
+  ],
+  "body-night": [
+   "body-night.79dec7.avif",
+   "body-night-half.66d900.avif"
+  ],
+  "outer-night": [
+   "outer-night.09b063.avif",
+   "outer-night-half.698b2d.avif"
+  ],
+  "inner-night": [
+   "inner-night.f6e255.avif"
+  ],
+  "van-night": [
+   "van-night.c8b12a.avif"
+  ],
+  "mirror-night": [
+   "mirror-night.67d800.avif"
+  ],
+  "room-junior-color": [
+   "room-junior-color.71c18c.avif",
+   "room-junior-color-half.377637.avif"
+  ],
+  "room-junior-day": [
+   "room-junior-day.3d27a9.avif",
+   "room-junior-day-half.0a25f9.avif"
+  ],
+  "room-junior-night": [
+   "room-junior-night.5e4492.avif",
+   "room-junior-night-half.fd3cdc.avif"
+  ],
+  "room-king-color": [
+   "room-king-color.1b50fa.avif",
+   "room-king-color-half.516cbf.avif"
+  ],
+  "room-king-day": [
+   "room-king-day.7a6751.avif",
+   "room-king-day-half.d32015.avif"
+  ],
+  "room-king-night": [
+   "room-king-night.bf9c23.avif",
+   "room-king-night-half.0b6d84.avif"
+  ],
+  "room-presidential-color": [
+   "room-presidential-color.53f12f.avif",
+   "room-presidential-color-half.d3732f.avif"
+  ],
+  "room-presidential-day": [
+   "room-presidential-day.b145ed.avif",
+   "room-presidential-day-half.de56f5.avif"
+  ],
+  "room-presidential-night": [
+   "room-presidential-night.c5b75c.avif",
+   "room-presidential-night-half.f4c02b.avif"
+  ],
+  "room-single-color": [
+   "room-single-color.ed5025.avif",
+   "room-single-color-half.43f3e5.avif"
+  ],
+  "room-single-day": [
+   "room-single-day.0d52f3.avif",
+   "room-single-day-half.f02174.avif"
+  ],
+  "room-single-night": [
+   "room-single-night.f76061.avif",
+   "room-single-night-half.a65902.avif"
+  ],
+  "room-twin-color": [
+   "room-twin-color.0bb283.avif",
+   "room-twin-color-half.9e8b6f.avif"
+  ],
+  "room-twin-day": [
+   "room-twin-day.019fe1.avif",
+   "room-twin-day-half.5e8937.avif"
+  ],
+  "room-twin-night": [
+   "room-twin-night.86f783.avif",
+   "room-twin-night-half.449ec7.avif"
+  ],
+  "view-morning": [
+   "view-morning.93a244.avif",
+   "view-morning-half.567a38.avif"
+  ],
+  "trees-morning": [
+   "trees-morning.0d3e71.avif",
+   "trees-morning-half.735203.avif"
+  ],
+  "body-morning": [
+   "body-morning.c73be6.avif",
+   "body-morning-half.1741b8.avif"
+  ],
+  "outer-morning": [
+   "outer-morning.cdaaa8.avif",
+   "outer-morning-half.ca20cb.avif"
+  ],
+  "inner-morning": [
+   "inner-morning.c2d8d6.avif"
+  ],
+  "van-morning": [
+   "van-morning.82ce9b.avif"
+  ],
+  "mirror-morning": [
+   "mirror-morning.f74f81.avif"
+  ]
+ },
+ "hotel": {
+  "eye": [
+   -40,
+   17,
+   80
+  ],
+  "view": [
+   -62,
+   75,
+   -34,
+   24
+  ],
+  "park": [
+   11,
+   29.1
+  ],
+  "trees": [
+   [
+    0,
+    -33,
+    21.5,
+    8.6
+   ],
+   [
+    2,
+    -27.5,
+    13,
+    11
+   ],
+   [
+    1,
+    -21.2,
+    22.2,
+    7.2
+   ],
+   [
+    3,
+    -29,
+    2,
+    13.5
+   ],
+   [
+    2,
+    -36,
+    -4,
+    14.5
+   ],
+   [
+    3,
+    -40.5,
+    9,
+    12
+   ],
+   [
+    1,
+    14.2,
+    22.4,
+    7.4
+   ],
+   [
+    0,
+    21.5,
+    21.6,
+    8.2
+   ],
+   [
+    2,
+    27,
+    10,
+    11.5
+   ],
+   [
+    3,
+    25.5,
+    -2,
+    14
+   ],
+   [
+    2,
+    34,
+    3,
+    13
+   ],
+   [
+    0,
+    33,
+    21.5,
+    7.8
+   ],
+   [
+    3,
+    40,
+    -5,
+    15
+   ],
+   [
+    1,
+    43,
+    20,
+    8
+   ],
+   [
+    0,
+    -46,
+    21.8,
+    8
+   ],
+   [
+    2,
+    -49,
+    4,
+    13
+   ],
+   [
+    3,
+    50,
+    6,
+    13
+   ],
+   [
+    1,
+    54,
+    21.5,
+    8.4
+   ],
+   [
+    0,
+    -58,
+    21,
+    8.4
+   ],
+   [
+    3,
+    -60,
+    0,
+    14
+   ]
+  ],
+  "card": [
+   640,
+   576
+  ],
+  "exposure": {
+   "morning": 1.3,
+   "midday": 1.7,
+   "evening": 1.15,
+   "night": 3
+  },
+  "light": {
+   "body-evening": {
+    "top": 12.3125,
+    "mean": [
+     0.2879,
+     0.2098,
+     0.2146
+    ]
+   },
+   "body-midday": {
+    "top": 2.127,
+    "mean": [
+     0.3255,
+     0.3129,
+     0.3088
+    ]
+   },
+   "inner-evening": {
+    "top": 0.3911,
+    "mean": [
+     0.0325,
+     0.0299,
+     0.0397
+    ]
+   },
+   "inner-midday": {
+    "top": 1.7852,
+    "mean": [
+     0.1596,
+     0.1485,
+     0.1408
+    ]
+   },
+   "lamps-inner": {
+    "top": 7.9679,
+    "mean": [
+     0.7296,
+     0.4214,
+     0.202
+    ]
+   },
+   "lamps-outer": {
+    "top": 1.2014,
+    "mean": [
+     0.2419,
+     0.1387,
+     0.0662
+    ]
+   },
+   "mirror-evening": {
+    "top": 3.7168,
+    "mean": [
+     0.4021,
+     0.3526,
+     0.4924
+    ]
+   },
+   "mirror-midday": {
+    "top": 6.9927,
+    "mean": [
+     0.3633,
+     0.4069,
+     0.5475
+    ]
+   },
+   "outer-evening": {
+    "top": 0.3806,
+    "mean": [
+     0.0747,
+     0.0719,
+     0.1014
+    ]
+   },
+   "outer-midday": {
+    "top": 1.7461,
+    "mean": [
+     0.4386,
+     0.4172,
+     0.401
+    ]
+   },
+   "van-evening": {
+    "top": 0.8315,
+    "mean": [
+     0.1591,
+     0.1547,
+     0.2353
+    ]
+   },
+   "van-midday": {
+    "top": 2.3835,
+    "mean": [
+     0.5144,
+     0.51,
+     0.5279
+    ]
+   },
+   "body-night": {
+    "top": 12.373,
+    "mean": [
+     0.1487,
+     0.0914,
+     0.0504
+    ]
+   },
+   "inner-night": {
+    "top": 0.0682,
+    "mean": [
+     0.0076,
+     0.008,
+     0.0077
+    ]
+   },
+   "mirror-night": {
+    "top": 0.3226,
+    "mean": [
+     0.0417,
+     0.0323,
+     0.0259
+    ]
+   },
+   "outer-night": {
+    "top": 0.0654,
+    "mean": [
+     0.014,
+     0.0152,
+     0.0158
+    ]
+   },
+   "van-night": {
+    "top": 0.0771,
+    "mean": [
+     0.0181,
+     0.0185,
+     0.0192
+    ]
+   },
+   "body-morning": {
+    "top": 4.3584,
+    "mean": [
+     0.4175,
+     0.4077,
+     0.4184
+    ]
+   },
+   "inner-morning": {
+    "top": 1.5388,
+    "mean": [
+     0.1773,
+     0.1612,
+     0.1483
+    ]
+   },
+   "mirror-morning": {
+    "top": 6.9102,
+    "mean": [
+     0.649,
+     0.7459,
+     0.9088
+    ]
+   },
+   "outer-morning": {
+    "top": 1.585,
+    "mean": [
+     0.438,
+     0.404,
+     0.3816
+    ]
+   },
+   "van-morning": {
+    "top": 2.4102,
+    "mean": [
+     0.5274,
+     0.5457,
+     0.6042
+    ]
+   }
+  }
+ },
+ "rooms": {
+  "double": {
+   "size": 32,
+   "beds": [
+    1.6
+   ],
+   "sofa": false,
+   "guest": false,
+   "width": 6.4,
+   "depth": 5,
+   "window": [
+    -0.8,
+    2.05
+   ],
+   "light": {
+    "day": 2.3161,
+    "night": 5
+   }
+  },
+  "junior": {
+   "size": 68,
+   "beds": [
+    2
+   ],
+   "sofa": true,
+   "guest": false,
+   "width": 9.33,
+   "depth": 7.289,
+   "window": [
+    -1.166,
+    3.194
+   ],
+   "light": {
+    "day": 2.3341,
+    "night": 5
+   }
+  },
+  "king": {
+   "size": 48,
+   "beds": [
+    1.85
+   ],
+   "sofa": true,
+   "guest": false,
+   "width": 7.838,
+   "depth": 6.124,
+   "window": [
+    -0.98,
+    2.612
+   ],
+   "light": {
+    "day": 2.3317,
+    "night": 5
+   }
+  },
+  "presidential": {
+   "size": 140,
+   "beds": [
+    2.15
+   ],
+   "sofa": true,
+   "guest": true,
+   "width": 13.387,
+   "depth": 10.458,
+   "window": [
+    -1.673,
+    4.779
+   ],
+   "light": {
+    "day": 2.4057,
+    "night": 5
+   }
+  },
+  "single": {
+   "size": 24,
+   "beds": [
+    1
+   ],
+   "sofa": false,
+   "guest": false,
+   "width": 5.543,
+   "depth": 4.33,
+   "window": [
+    -0.693,
+    1.715
+   ],
+   "light": {
+    "day": 2.2958,
+    "night": 5
+   }
+  },
+  "twin": {
+   "size": 36,
+   "beds": [
+    1,
+    1
+   ],
+   "sofa": false,
+   "guest": false,
+   "width": 6.788,
+   "depth": 5.303,
+   "window": [
+    -0.849,
+    2.202
+   ],
+   "light": {
+    "day": 2.3058,
+    "night": 5
+   }
+  }
+ }
+}

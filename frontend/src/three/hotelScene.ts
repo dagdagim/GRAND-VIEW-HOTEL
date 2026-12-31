@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { blob, box, damp, disposeScene, drawTexture, drawTilet, merge, seeded } from './kit';
-import { SKIES, type Sky, type SkyName } from './skies';
+import { damp, seeded } from './kit';
+import { FILM, loadPicture, loadShapes, small, type Shape } from './light';
+import models from './models.json';
+import type { SkyName } from './skies';
 
 /**
- * The hotel as an architect's model: a lobby, four floors of eight rooms and a roof with a pool.
- * Each window is one real room, so the rooms of the chosen type can light up and slide out.
+ * The hotel in its street, as real as a photograph. Light, shadows and the city around it were calculated beforehand in
+ * Blender for four times of day (scripts/3d/hotel.py); here they are only put together, so it stays fast on a phone.
+ * Each window is one real room: the rooms of the chosen type open their curtains and put their lamps on.
  * Nothing is drawn while nothing moves.
  */
 
@@ -35,17 +38,49 @@ const ROOMS = FLOORS * BAYS;
 const BAY = 3.7;
 const STOREY = 3.3;
 const BASE = 5.2; // top of the lobby
-const FRONT = 6;
+const FACE = 6.55; // front of the balconies
 const WIDTH = BAYS * BAY;
 const ROOF = BASE + FLOORS * STOREY;
+const INSIDE = BAY / 2 - 0.15;
 
-const PLASTER = '#f1efe9';
-const WOOD = '#a56f45';
-const PINE = '#2a5248';
-const LAMP = new THREE.Color('#ffc26e');
+const { eye, view, trees, card, park, exposure, light } = models.hotel;
+
+/** Colour of a material, how much it mirrors, its picture (1 teak, 2 oak) and whether it glows (1 always, 2 with the lamps of its room, 3 headlights) */
+const MATERIALS: Record<string, { color: [number, number, number]; shine?: number; wood?: number; glow?: number }> = {
+  plaster: { color: [0.78, 0.755, 0.7] },
+  stone: { color: [0.2, 0.205, 0.2], shine: 0.5 },
+  teak: { color: [1, 1, 1], shine: 0.12, wood: 1 },
+  floor: { color: [1, 1, 1], shine: 0.35, wood: 2 },
+  deck: { color: [0.46, 0.45, 0.43] },
+  bronze: { color: [0.055, 0.048, 0.042], shine: 0.3 },
+  screen: { color: [0.05, 0.075, 0.065], shine: 0.4 },
+  white: { color: [0.82, 0.81, 0.79] },
+  linen: { color: [0.8, 0.77, 0.71] },
+  curtain: { color: [0.62, 0.55, 0.45] },
+  green: { color: [0.07, 0.16, 0.13] },
+  lamp: { color: [0.8, 0.7, 0.55], glow: 2 },
+  glow: { color: [0.8, 0.7, 0.55], glow: 1 },
+  brass: { color: [0.62, 0.43, 0.18], shine: 0.8 },
+  sign: { color: [0.75, 0.55, 0.28], shine: 0.7, glow: 1 },
+  paint: { color: [0.8, 0.81, 0.8], shine: 0.7 },
+  window: { color: [0.012, 0.015, 0.016], shine: 1 },
+  rubber: { color: [0.018, 0.018, 0.019] },
+  steel: { color: [0.45, 0.46, 0.47], shine: 0.7 },
+  beam: { color: [0.9, 0.9, 0.86], shine: 0.7, glow: 3 },
+  red: { color: [0.35, 0.02, 0.015], shine: 0.5 }
+};
+
+/** How strong the lamps are at each time of day, and the share of rooms with a light on */
+const HOURS: Record<SkyName, { glow: number; lamps: number; awake: number; beam: number }> = {
+  morning: { glow: 1.6, lamps: 0.32, awake: 0.22, beam: 0.4 },
+  midday: { glow: 0.7, lamps: 0.42, awake: 0, beam: 0 },
+  evening: { glow: 2.4, lamps: 0.26, awake: 0.72, beam: 3 },
+  night: { glow: 2.4, lamps: 0.34, awake: 0.45, beam: 2.5 }
+};
 
 /** Where the camera stands, and which part of the screen the hotel has to fit in. */
 interface Shot {
+  fov: number;
   turn: number;
   lift: number;
   look: [number, number, number];
@@ -61,487 +96,496 @@ interface Shot {
 const shots = (portrait: boolean, wide: boolean): [Shot, Shot] =>
   portrait
     ? [
-        { turn: -0.5, lift: 0.12, look: [0, 9.5, 0], width: 35, height: 26, x: 0.05, y: -0.14, w: 1.02, h: 0.42 },
-        { turn: -0.3, lift: 0.1, look: [0, 11.6, 0], width: 33, height: 19, x: 0, y: 0.47, w: 0.98, h: 0.42 }
+        { fov: 38, turn: -0.5, lift: 0.12, look: [0, 9.5, 0], width: 35, height: 26, x: 0.05, y: -0.14, w: 1.02, h: 0.42 },
+        { fov: 38, turn: -0.3, lift: 0.1, look: [0, 11.6, 0], width: 33, height: 19, x: 0, y: 0.47, w: 0.98, h: 0.42 }
       ]
     : [
-        { turn: -0.56, lift: 0.085, look: [0, 9.5, 0], width: 38, height: 24, x: wide ? 0.36 : 0.3, y: -0.2, w: 0.58, h: 0.66 },
-        { turn: -0.34, lift: 0.07, look: [0, 11.4, 0], width: 34, height: 21, x: 0.36, y: -0.03, w: 0.6, h: 0.8 }
+        { fov: 26, turn: -0.56, lift: 0.085, look: [0, 9.5, 0], width: 38, height: 24, x: wide ? 0.36 : 0.3, y: -0.2, w: 0.58, h: 0.66 },
+        { fov: 26, turn: -0.34, lift: 0.07, look: [0, 11.4, 0], width: 34, height: 21, x: 0.36, y: -0.03, w: 0.6, h: 0.8 }
       ];
 
-export const createHotelScene = (container: HTMLElement, { sky, still, onReady, onPick }: Options): HotelScene => {
-  const small = Math.min(window.innerWidth, window.innerHeight) < 700;
+const KINDS = ['view', 'body', 'outer', 'inner', 'van', 'trees', 'mirror'] as const;
+type SkyPictures = Record<(typeof KINDS)[number], THREE.Texture>;
+
+export const createHotelScene = async (container: HTMLElement, { sky, still, onReady, onPick }: Options): Promise<HotelScene> => {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.75 : 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small() ? 1.75 : 2));
   const canvas = renderer.domElement;
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:pan-y';
   canvas.setAttribute('aria-hidden', 'true');
+
+  // ---- Files: the time of day on screen first, another one when it is asked for ----------------
+  const pictures = new Map<SkyName, Promise<SkyPictures>>();
+  const fetchSky = (name: SkyName) => {
+    let found = pictures.get(name);
+    if (!found) {
+      found = Promise.all(KINDS.map((kind) => loadPicture(`${kind}-${name}`))).then((all) => Object.fromEntries(KINDS.map((kind, i) => [kind, all[i]])) as SkyPictures);
+      pictures.set(name, found);
+      found.catch(() => pictures.delete(name));
+    }
+    return found;
+  };
+  let shapes: Record<string, Shape>;
+  let first: SkyPictures;
+  let others: THREE.Texture[];
+  try {
+    [shapes, first, others] = await Promise.all([
+      loadShapes('hotel'),
+      fetchSky(sky),
+      Promise.all([loadPicture('lamps-inner'), loadPicture('lamps-outer'), loadPicture('tilet', { color: false }), loadPicture('teak', { repeat: true }), loadPicture('oak', { repeat: true })])
+    ]);
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
+  const [lampsInner, lampsOuter, tilet, teak, oak] = others;
   container.appendChild(canvas);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 1, 1400);
   const random = seeded(32);
 
-  // ---- Light and sky -------------------------------------------------------
-  const fog = new THREE.Fog('#ffffff', 90, 760);
-  scene.fog = fog;
-  const sun = new THREE.DirectionalLight('#ffffff', 1);
-  sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
-  Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 40, bottom: -30, near: 1, far: 220 });
-  sun.shadow.normalBias = 0.12;
-  sun.shadow.radius = 3;
-  const ambient = new THREE.HemisphereLight('#ffffff', '#ffffff', 1);
-  scene.add(sun, sun.target, ambient);
+  // ---- Light: a mix of two times of day ----------------------------------------------------------
+  const strength = (kind: string, name: SkyName) => (light as Record<string, { top: number }>)[`${kind}-${name}`].top * exposure[name];
+  const average = (name: SkyName) => new THREE.Color(...(light as Record<string, { mean: number[] }>)[`outer-${name}`].mean as [number, number, number]).multiplyScalar(exposure[name]);
+  let from = { name: sky, pictures: first };
+  let to = from;
+  let fade = 1;
 
-  const skyUniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } };
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(1200, 24, 16),
+  const pair = () => ({ a: { value: null as THREE.Texture | null }, b: { value: null as THREE.Texture | null } });
+  const now = {
+    view: pair(), body: pair(), outer: pair(), inner: pair(), van: pair(), trees: pair(), mirror: pair(),
+    fade: { value: 1 },
+    curtain: { value: new THREE.Color() },
+    glow: { value: 0 },
+    lamps: { value: 0 },
+    beam: { value: 0 },
+    wind: { value: 0 }
+  };
+  const tops = Object.fromEntries((['body', 'outer', 'inner', 'van', 'mirror'] as const).map((kind) => [kind, { value: new THREE.Vector2() }])) as Record<'body' | 'outer' | 'inner' | 'van' | 'mirror', { value: THREE.Vector2 }>;
+
+  const useSkies = () => {
+    for (const kind of KINDS) {
+      now[kind].a.value = from.pictures[kind];
+      now[kind].b.value = to.pictures[kind];
+    }
+    for (const kind of Object.keys(tops) as (keyof typeof tops)[]) tops[kind].value.set(strength(kind, from.name), strength(kind, to.name));
+  };
+  const mixLight = () => {
+    now.fade.value = fade;
+    now.curtain.value.copy(average(from.name)).lerp(average(to.name), fade);
+    for (const key of ['glow', 'lamps', 'beam'] as const) now[key].value = HOURS[from.name][key] + (HOURS[to.name][key] - HOURS[from.name][key]) * fade;
+  };
+
+  // ---- One material for everything that is built ---------------------------------------------------
+  const material = (kind: 'body' | 'outer' | 'inner' | 'van', options: { rooms?: boolean; tiles?: boolean; screen?: boolean; curtain?: boolean; behind?: boolean } = {}) =>
     new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: skyUniforms,
-      vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader:
-        'uniform vec3 top; uniform vec3 horizon; varying float h; void main(){ gl_FragColor = vec4(mix(horizon, top, smoothstep(-0.02, 0.27, h)), 1.); \n#include <colorspace_fragment>\n }'
-    })
-  );
-  scene.add(dome);
+      side: options.screen || options.curtain ? THREE.DoubleSide : THREE.FrontSide,
+      transparent: Boolean(options.screen),
+      depthWrite: !options.screen,
+      defines: Object.fromEntries(Object.entries(options).filter(([, on]) => on).map(([key]) => [key.toUpperCase(), ''])),
+      uniforms: {
+        dayA: now[kind].a, dayB: now[kind].b, top: tops[kind], mirrorA: now.mirror.a, mirrorB: now.mirror.b, mirrorTop: tops.mirror,
+        fade: now.fade, glowing: now.glow, lamps: now.lamps, beam: now.beam, curtainLight: now.curtain,
+        lampPicture: { value: kind === 'outer' ? lampsOuter : lampsInner }, tilet: { value: tilet }, teak: { value: teak }, oak: { value: oak },
+        lampTop: { value: (light as Record<string, { top: number }>)[kind === 'outer' ? 'lamps-outer' : 'lamps-inner'].top }
+      },
+      vertexShader: /* glsl */ `
+        attribute vec2 lightUv; attribute vec3 tint; attribute vec3 traits;
+        varying vec2 vUv; varying vec2 vDay; varying vec2 vLamp; varying vec3 vTint; varying vec3 vTraits; varying vec3 vNormal; varying vec3 vSeen; varying float vLit; varying float vDeep; varying vec3 vRoom;
+        #ifdef ROOMS
+          attribute vec3 place; attribute vec2 tile; attribute vec2 life;
+        #endif
+        void main() {
+          vUv = uv; vLamp = lightUv; vDay = lightUv; vTint = tint; vTraits = traits; vNormal = normal; vLit = 1.0;
+          // Seen from the street, a room without a light is much darker than its balcony
+          vDeep = 0.0; vRoom = vec3(0.0);
+          vec3 p = position;
+          #ifdef CURTAIN
+            // Each half is pushed to its own side
+            float side = p.x < 0.0 ? -1.0 : 1.0;
+            float wide = mix(1.0, 0.17, life.y);
+            p.x = side * (${INSIDE.toFixed(3)} - (${INSIDE.toFixed(3)} - abs(p.x)) * wide);
+            p.z = -1.72 + (p.z + 1.72) * mix(1.0, 1.7, life.y);
+            vNormal = normalize(vec3(normal.x / wide, normal.y, normal.z));
+          #endif
+          #ifdef ROOMS
+            vDeep = position.z < -1.52 ? 1.0 : 0.0;
+            vRoom = place;
+            p += place;
+            vLit = life.x;
+          #endif
+          #ifdef TILES
+            vDay = (lightUv + tile) / vec2(${BAYS}.0, ${FLOORS}.0);
+          #endif
+          vec4 world = modelMatrix * vec4(p, 1.0);
+          vSeen = world.xyz - cameraPosition;
+          gl_Position = projectionMatrix * viewMatrix * world;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D dayA, dayB, mirrorA, mirrorB, lampPicture, tilet, teak, oak;
+        uniform vec2 top, mirrorTop; uniform float fade, glowing, lamps, beam, lampTop; uniform vec3 curtainLight;
+        varying vec2 vUv; varying vec2 vDay; varying vec2 vLamp; varying vec3 vTint; varying vec3 vTraits; varying vec3 vNormal; varying vec3 vSeen; varying float vLit; varying float vDeep; varying vec3 vRoom;
+        ${FILM}
+        void main() {
+          vec3 color = vTint;
+          if (vTraits.y > 1.5) color *= texture2D(oak, vUv / 2.2).rgb; else if (vTraits.y > 0.5) color *= texture2D(teak, vUv / 1.6).rgb;
+          float solid = 1.0;
+          #ifdef SCREEN
+            solid = texture2D(tilet, vUv).r;
+          #endif
+          vec3 n = normalize(vNormal);
+          #ifdef CURTAIN
+            // Daylight from outside, and the lamps of the room shining through
+            vec3 shade = curtainLight * (0.5 + 0.4 * abs(n.z)) + vec3(1.0, 0.56, 0.27) * vLit * lamps * (0.5 + 0.5 * abs(n.z)) * 0.9;
+          #else
+            vec3 shade = mix(texture2D(dayA, vDay).rgb * top.x, texture2D(dayB, vDay).rgb * top.y, fade);
+            #ifdef ROOMS
+              shade *= 1.0 - 0.6 * vDeep;
+              shade += texture2D(lampPicture, vLamp).rgb * lampTop * vLit * lamps;
+            #endif
+          #endif
+          vec3 seen = color * shade;
+          if (vTraits.z > 2.5) seen += vec3(1.0, 0.93, 0.8) * beam;
+          else if (vTraits.z > 1.5) seen += vec3(1.0, 0.62, 0.3) * 3.0 * vLit * lamps;
+          else if (vTraits.z > 0.5) seen += vec3(1.0, 0.64, 0.34) * glowing * (vTraits.x > 0.1 ? 0.35 : 1.0);
+          if (vTraits.x > 0.0) {
+            vec3 v = normalize(vSeen);
+            float edge = 0.05 + 0.95 * pow(1.0 - clamp(abs(dot(v, n)), 0.0, 1.0), 5.0);
+            vec2 at = around(reflect(v, n));
+            seen += mix(texture2D(mirrorA, at, 1.0).rgb * mirrorTop.x, texture2D(mirrorB, at, 1.0).rgb * mirrorTop.y, fade) * edge * vTraits.x;
+          }
+          #ifdef BEHIND
+            // What the sliding door in front of this point mirrors. The two doors never stand quite in one plane.
+            if (vDeep > 0.5) {
+              vec3 v = normalize(vSeen);
+              float x = cameraPosition.x + v.x * (vRoom.z - 1.49 - cameraPosition.z) / v.z - vRoom.x;
+              float door = dot(vRoom.xy, vec2(12.9, 78.2)) + step(0.0, x) * 3.7;
+              vec3 m = normalize(vec3(sin(door) * 0.016, sin(door * 1.7) * 0.012, 1.0));
+              float edge = 0.08 + 0.92 * pow(1.0 - clamp(abs(dot(v, m)), 0.0, 1.0), 5.0);
+              vec2 at = around(reflect(v, m));
+              vec3 street = mix(texture2D(mirrorA, at).rgb * mirrorTop.x, texture2D(mirrorB, at).rgb * mirrorTop.y, fade);
+              seen = seen * (0.9 - edge) + mix(vec3(dot(street, vec3(0.2126, 0.7152, 0.0722))), street, 0.7) * edge;
+            }
+          #endif
+          gl_FragColor = vec4(film(seen), solid);
+          #include <colorspace_fragment>
+        }`
+    });
 
-  const starPoints = new Float32Array(260 * 3);
-  for (let i = 0; i < 260; i++) {
-    const angle = Math.PI + (random() - 0.5) * 2.6;
-    const height = 0.1 + random() * 0.5;
-    starPoints.set([Math.sin(angle) * 1100, height * 1100, Math.cos(angle) * 1100], i * 3);
-  }
-  const stars = new THREE.Points(
-    new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(starPoints, 3)),
-    new THREE.PointsMaterial({ color: '#ffffff', size: small ? 2.4 : 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false })
-  );
-  scene.add(stars);
-
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, shadows = true) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = mesh.receiveShadow = shadows;
+  /** Only the faces of some materials */
+  const geometry = (shape: Shape, use: (name: string) => boolean = () => true) => {
+    const made = new THREE.BufferGeometry();
+    const corners = shape.material.length;
+    const tint = new Float32Array(corners * 3);
+    const traits = new Float32Array(corners * 3);
+    for (let i = 0; i < corners; i++) {
+      const { color, shine = 0, wood = 0, glow = 0 } = MATERIALS[shape.materials[shape.material[i]]];
+      tint.set(color, i * 3);
+      traits.set([shine, wood, glow], i * 3);
+    }
+    made.setAttribute('position', new THREE.BufferAttribute(shape.position, 3));
+    made.setAttribute('normal', new THREE.BufferAttribute(shape.normal, 3));
+    made.setAttribute('uv', new THREE.BufferAttribute(shape.uv, 2));
+    made.setAttribute('lightUv', new THREE.BufferAttribute(shape.light, 2));
+    made.setAttribute('tint', new THREE.BufferAttribute(tint, 3));
+    made.setAttribute('traits', new THREE.BufferAttribute(traits, 3));
+    made.setIndex(new THREE.BufferAttribute(shape.index.filter((_, i) => use(shape.materials[shape.material[shape.index[i - (i % 3)]]])), 1));
+    return made;
+  };
+  const add = (made: THREE.BufferGeometry, look: THREE.Material, order = 0) => {
+    const mesh = new THREE.Mesh(made, look);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
     scene.add(mesh);
     return mesh;
   };
-  const matte = (color: string, options: THREE.MeshStandardMaterialParameters = {}) =>
-    new THREE.MeshStandardMaterial({ color, roughness: 0.92, ...options });
 
-  // ---- Entoto hills --------------------------------------------------------
-  const hills: [number, number, number, string][] = [
-    [-300, 26, 3, '#48694f'],
-    [-430, 50, 11, '#50705a'],
-    [-600, 82, 29, '#5c7a68']
-  ];
-  for (const [z, height, offset, color] of hills) {
-    const geometry = new THREE.PlaneGeometry(1500, 260, 150, 18).rotateX(-Math.PI / 2);
-    const position = geometry.attributes.position;
-    for (let i = 0; i < position.count; i++) {
-      const x = position.getX(i) * 0.01 + offset;
-      const depth = position.getZ(i) / 130; // -1 at the back, 1 at the foot
-      const ridge = 0.62 + 0.24 * Math.sin(x * 1.1) + 0.16 * Math.sin(x * 2.7 + 1) + 0.07 * Math.sin(x * 6.1);
-      const folds = 0.1 * Math.sin(x * 11 + depth * 3) + 0.06 * Math.sin(x * 23 - depth * 5);
-      const slope = Math.cos(Math.min(1, Math.abs(depth)) * (Math.PI / 2));
-      position.setY(i, height * slope * (ridge + folds * (1 - slope * 0.5)) - 3);
-    }
-    geometry.computeVertexNormals();
-    const mesh = add(geometry, matte(color, { flatShading: true }), false);
-    mesh.position.z = z;
+  // ---- Everything around the hotel: a wide picture, laid on the ground and on a far wall --------------
+  const around = add(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)),
+    new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { a: now.view.a, b: now.view.b, fade: now.fade, back: { value: new THREE.Matrix4() } },
+      vertexShader: 'uniform mat4 back; varying vec4 far; void main() { far = back * vec4(position.xy, 1.0, 1.0); gl_Position = vec4(position.xy, 1.0, 1.0); }',
+      fragmentShader: /* glsl */ `
+        uniform sampler2D a, b; uniform float fade; varying vec4 far;
+        const vec3 EYE = vec3(${eye.map((v) => v.toFixed(2)).join()});
+        const float FAR = 420.0;
+        void main() {
+          vec3 d = normalize(far.xyz / far.w - cameraPosition);
+          vec3 o = cameraPosition - EYE;
+          float h = dot(o, d);
+          float t = -h + sqrt(max(h * h - dot(o, o) + FAR * FAR, 0.0));
+          if (d.y < 0.0) t = min(t, -cameraPosition.y / d.y);
+          // The first houses of the city stand upright too
+          if (d.z < 0.0) t = min(t, (-88.0 - cameraPosition.z) / d.z);
+          if (abs(d.x) > 0.001) t = min(t, (sign(d.x) * 105.0 - cameraPosition.x) / d.x);
+          vec3 p = normalize(o + d * t);
+          vec2 at = degrees(vec2(atan(p.x, -p.z), asin(p.y)));
+          at = (at - vec2(${view[0].toFixed(1)}, ${view[2].toFixed(1)})) / vec2(${(view[1] - view[0]).toFixed(1)}, ${(view[3] - view[2]).toFixed(1)});
+          gl_FragColor = mix(texture2D(a, at), texture2D(b, at), fade);
+          #include <colorspace_fragment>
+        }`
+    }),
+    -10
+  );
+  const aroundMaterial = around.material as THREE.ShaderMaterial;
+
+  // ---- The building ------------------------------------------------------------------------------
+  add(geometry(shapes.body), material('body'));
+  const sign = geometry(shapes.sign);
+  // The letters have no light of their own: they take that of the canopy below them
+  sign.attributes.lightUv = new THREE.BufferAttribute(new Float32Array(shapes.sign.material.length * 2).fill(0.5), 2);
+  add(sign, new THREE.ShaderMaterial({
+    uniforms: { light: now.curtain, glowing: now.glow },
+    vertexShader: 'varying vec3 n; void main() { n = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 light; uniform float glowing; varying vec3 n; ${FILM} void main() { gl_FragColor = vec4(film(vec3(0.75, 0.55, 0.28) * light * (0.6 + 0.9 * max(n.z, 0.0) + 0.5 * max(n.y, 0.0)) + vec3(1.0, 0.72, 0.42) * max(glowing - 1.0, 0.0) * 1.1 * max(n.z, 0.0)), 1.0);\n#include <colorspace_fragment>\n}`
+  }));
+
+  // 32 rooms share their shapes; each has its own daylight, lamps and curtains
+  const place = new THREE.InstancedBufferAttribute(new Float32Array(ROOMS * 3), 3);
+  const tile = new THREE.InstancedBufferAttribute(new Float32Array(ROOMS * 2), 2);
+  const life = new THREE.InstancedBufferAttribute(new Float32Array(ROOMS * 2), 2);
+  life.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < ROOMS; i++) {
+    place.setXYZ(i, ((i % BAYS) - (BAYS - 1) / 2) * BAY, BASE + (Math.floor(i / BAYS) + 0.5) * STOREY, FACE);
+    tile.setXY(i, i % BAYS, Math.floor(i / BAYS));
+  }
+  const rooms = (made: THREE.BufferGeometry) => {
+    const all = new THREE.InstancedBufferGeometry();
+    all.instanceCount = ROOMS;
+    all.index = made.index;
+    for (const [name, attribute] of Object.entries(made.attributes)) all.setAttribute(name, attribute);
+    return all.setAttribute('place', place).setAttribute('tile', tile).setAttribute('life', life) as THREE.InstancedBufferGeometry;
+  };
+  add(rooms(geometry(shapes.outer)), material('outer', { rooms: true, tiles: true }));
+  add(rooms(geometry(shapes.inner, (name) => name !== 'screen')), material('inner', { rooms: true, behind: true }));
+  const curtains = geometry(shapes.curtains);
+  // The two halves meet in the middle: there each strip must know to which side it goes
+  const edges = curtains.attributes.position;
+  const order = curtains.index!;
+  for (let i = 0; i < order.count; i += 3) {
+    const corners = [0, 1, 2].map((k) => order.getX(i + k));
+    if (corners.some((c) => edges.getX(c) < -0.01)) for (const c of corners) edges.setX(c, Math.min(edges.getX(c), -1e-4));
+  }
+  add(rooms(curtains), material('inner', { rooms: true, curtain: true, behind: true }));
+
+  // A metal strip closes the joint between the rooms and the end walls
+  for (const s of [-1, 1]) {
+    const strip = add(
+      new THREE.PlaneGeometry(1, ROOF - BASE),
+      new THREE.ShaderMaterial({
+        uniforms: { light: now.curtain },
+        vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform vec3 light; ${FILM} void main() { gl_FragColor = vec4(film(vec3(0.055, 0.048, 0.042) * light), 1.0);\n#include <colorspace_fragment>\n}`
+      })
+    );
+    strip.position.set(s * (WIDTH / 2 + 0.5), (ROOF + BASE) / 2, FACE - 0.06);
   }
 
-  // ---- Ground, road, city --------------------------------------------------
-  add(new THREE.CircleGeometry(900, 48).rotateX(-Math.PI / 2), matte('#b9bfae')).position.y = -0.05;
-  add(box(76, 0.24, 25, 0, 0, 12), matte('#dcd9d0'));
-  add(box(620, 0.1, 9, 0, 0.02, 31), matte('#70757a'));
-  const dashes: THREE.BufferGeometry[] = [];
-  for (let x = -200; x < 200; x += 7) dashes.push(box(3, 0.04, 0.22, x, 0.09, 31));
-  add(merge(dashes), matte('#e8e6de'), false);
-
-  const cityWindows = drawTexture(128, 128, (g) => {
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, 128, 128);
-    for (let y = 1; y < 10; y++)
-      for (let x = 0; x < 8; x++)
-        if (random() > 0.5) {
-          g.fillStyle = random() > 0.3 ? '#ffca86' : '#cfe0ff';
-          g.fillRect(x * 16 + 5, y * 12 + 3, 6, 5);
-        }
-  });
-  const cityShape = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  // Roofs use the dark corner of the window picture, so they never glow
-  const cityUv = cityShape.attributes.uv;
-  for (let i = 8; i < 16; i++) cityUv.setXY(i, 0.005, 0.995);
-  const cityMaterial = matte('#ffffff', { emissive: '#ffffff', emissiveMap: cityWindows, emissiveIntensity: 0 });
-  const blocks: [number, number, number, number, number][] = [];
-  for (let row = 0; row < 11; row++)
-    for (let column = -13; column <= 13; column++) {
-      const x = column * 19 + (random() - 0.5) * 9;
-      const z = -36 - row * 19 + (random() - 0.5) * 8;
-      if (random() < 0.14) continue;
-      const tower = row > 5 && random() > 0.86;
-      blocks.push([x, z, 7 + random() * 8, 7 + random() * 7, tower ? 17 + random() * 20 : 3.5 + random() * 8]);
-    }
-  // Neighbours along the road
-  for (const side of [-1, 1])
-    for (let i = 0; i < 7; i++) blocks.push([side * (52 + i * 17), -4 - random() * 10, 9 + random() * 5, 9 + random() * 5, 5 + random() * 8]);
-  const city = new THREE.InstancedMesh(cityShape, cityMaterial, blocks.length);
-  const cityColors = ['#e9e4da', '#d9d6cf', '#e2cfbd', '#cbd2cf', '#d8c3b0', '#efece6'];
-  const matrix = new THREE.Matrix4();
-  const color = new THREE.Color();
-  blocks.forEach(([x, z, w, d, h], i) => {
-    city.setMatrixAt(i, matrix.makeScale(w, h, d).setPosition(x, 0, z));
-    city.setColorAt(i, color.set(cityColors[Math.floor(random() * cityColors.length)]));
-  });
-  city.castShadow = city.receiveShadow = true;
-  city.frustumCulled = false;
-  scene.add(city);
-
-  // ---- Trees: eucalyptus from the hills, jacaranda along the road ------------
-  const plant = (shape: THREE.BufferGeometry, tints: string[], places: [number, number, number][]) => {
-    const mesh = new THREE.InstancedMesh(shape, matte('#ffffff', { vertexColors: true, flatShading: true }), places.length);
-    const turn = new THREE.Quaternion();
-    places.forEach(([x, z, size], i) => {
-      turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), random() * 6);
-      mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(size, size * (0.9 + random() * 0.25), size)));
-      mesh.setColorAt(i, color.set(tints[i % tints.length]));
-    });
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    scene.add(mesh);
+  // ---- Glass of the lobby and the roof: it mirrors the street and the sky. The rooms do this themselves. ----
+  const panes: number[] = [];
+  const faces: number[] = [];
+  const pane = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, n: [number, number, number]) => {
+    for (const [x, y, z] of [[x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y0, z0], [x1, y1, z1], [x0, y1, z0]]) panes.push(x, y, z);
+    for (let i = 0; i < 6; i++) faces.push(...n);
   };
-  const tint = (geometry: THREE.BufferGeometry, hex: string) => {
-    const { r, g, b } = new THREE.Color(hex);
-    const count = geometry.attributes.position.count;
-    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).map((_, i) => [r, g, b][i % 3]), 3));
-    return geometry;
-  };
-  const eucalyptus = merge([
-    tint(new THREE.CylinderGeometry(0.12, 0.22, 7, 6).translate(0, 3.5, 0), '#d8cdbb'),
-    tint(blob(1.25, 0.1, 6.2, 0, 1.7, random), '#7c9a86'),
-    tint(blob(1.05, -0.5, 8.4, 0.2, 1.5, random), '#86a48f'),
-    tint(blob(0.8, 0.4, 10, -0.1, 1.4, random), '#8fac96')
-  ]);
-  const jacaranda = merge([
-    tint(new THREE.CylinderGeometry(0.16, 0.26, 2.8, 6).translate(0, 1.4, 0), '#7b6656'),
-    tint(blob(1.6, 0, 3.9, 0, 0.8, random), '#8d79bd'),
-    tint(blob(1.2, 1.3, 3.5, 0.3, 0.8, random), '#9a87c8'),
-    tint(blob(1.2, -1.2, 3.6, -0.3, 0.8, random), '#8472b4'),
-    tint(blob(1, 0.2, 4.8, 0.2, 0.8, random), '#a594cf')
-  ]);
-  const tall: [number, number, number][] = [[-22, -1, 1.15], [-25, 4, 0.95], [-28.5, -3, 1.3], [21.5, 1, 1.05], [25, -3, 1.3], [29, 4, 0.95], [33, -2, 1.2], [-34, 3, 1.05]];
-  for (let i = 0; i < 70; i++) tall.push([(random() - 0.5) * 420, -40 - random() * 190, 0.9 + random() * 0.9]);
-  plant(eucalyptus, ['#ffffff', '#e6f0e4', '#d9e8d8'], tall);
-  const street: [number, number, number][] = [];
-  for (let x = -90; x <= 90; x += 9.5) if (Math.abs(x) > 8) street.push([x + random() * 2, 24.5 + random(), 0.8 + random() * 0.3]);
-  for (let x = -96; x <= 96; x += 15) street.push([x + random() * 4, 39 + random() * 2, 0.85 + random() * 0.3]);
-  plant(jacaranda, ['#ffffff', '#f3ecff', '#e9e2fb'], street);
-
-  // ---- The hotel -----------------------------------------------------------
-  const plaster = matte(PLASTER);
-  const wood = matte(WOOD, { roughness: 0.75 });
-  const pine = matte(PINE, { roughness: 0.7 });
+  for (let i = 0; i < 16; i++) pane(-16.4 + i * 2.05, 0.1, 6.6, -14.35 + i * 2.05, BASE - 0.6, 6.6, [(random() - 0.5) * 0.02, 0, 1]);
+  pane(-WIDTH / 2 - 0.8, ROOF + 0.72, 6.7, WIDTH / 2 + 0.8, ROOF + 1.7, 6.7, [0, 0, 1]);
+  for (const s of [-1, 1]) pane((s * WIDTH) / 2 + s * 0.8, ROOF + 0.72, -6.3, (s * WIDTH) / 2 + s * 0.8, ROOF + 1.7, 6.7, [s, 0, 0]);
   add(
-    merge([
-      box(WIDTH + 0.8, FLOORS * STOREY + 0.5, 11.2, 0, BASE + (FLOORS * STOREY) / 2, -1.6), // body
-      box(WIDTH + 7, 0.6, 17.4, 0, BASE - 0.3, 0.7), // lobby roof
-      box(WIDTH + 4, BASE - 0.6, 0.6, 0, (BASE - 0.6) / 2, -7),
-      box(0.7, BASE - 0.6, 14, -(WIDTH / 2 + 2), (BASE - 0.6) / 2, 0),
-      box(0.7, BASE - 0.6, 14, WIDTH / 2 + 2, (BASE - 0.6) / 2, 0),
-      box(WIDTH + 2, 0.4, 14.2, 0, ROOF + 0.45, -0.1), // roof slab
-      box(0.7, FLOORS * STOREY + 1.6, 14.2, -(WIDTH / 2 + 0.7), BASE + (FLOORS * STOREY) / 2 + 0.3, -0.1),
-      box(0.7, FLOORS * STOREY + 1.6, 14.2, WIDTH / 2 + 0.7, BASE + (FLOORS * STOREY) / 2 + 0.3, -0.1),
-      box(6.5, 3, 5, 8.6, ROOF + 2.1, -3.4) // roof bar
-    ]),
-    plaster
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(panes, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(faces, 3)),
+    new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { a: now.mirror.a, b: now.mirror.b, top: tops.mirror, fade: now.fade },
+      vertexShader: 'varying vec3 n; varying vec3 v; void main() { n = normal; v = position - cameraPosition; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D a, b; uniform vec2 top; uniform float fade; varying vec3 n; varying vec3 v; ${FILM}
+        void main() {
+          vec3 d = normalize(v); vec3 m = normalize(n);
+          float edge = 0.09 + 0.91 * pow(1.0 - clamp(abs(dot(d, m)), 0.0, 1.0), 5.0);
+          vec2 at = around(reflect(d, m));
+          vec3 seen = mix(texture2D(a, at).rgb * top.x, texture2D(b, at).rgb * top.y, fade);
+          seen = mix(vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722))), seen, 0.55);
+          gl_FragColor = vec4(film(seen * edge), edge + 0.05);
+          #include <colorspace_fragment>
+        }`
+    }),
+    2
   );
-  // Lobby columns, canopy over the door, wooden fins on the end walls and the pergola
-  const columns: THREE.BufferGeometry[] = [];
-  for (let i = 0; i <= 8; i++) columns.push(box(0.45, BASE - 0.6, 0.45, -WIDTH / 2 + i * BAY, (BASE - 0.6) / 2, 8.4));
-  add(merge(columns), plaster);
-  const timber: THREE.BufferGeometry[] = [box(12, 0.35, 8.4, 0, 3.9, 12.4), box(0.3, 3.8, 0.3, -5.4, 1.9, 16.2), box(0.3, 3.8, 0.3, 5.4, 1.9, 16.2)];
-  for (const side of [-1, 1]) for (let i = 0; i < 9; i++) timber.push(box(0.3, FLOORS * STOREY - 0.6, 0.14, side * (WIDTH / 2 + 1.15), BASE + (FLOORS * STOREY) / 2, -4 + i * 0.95));
-  for (let i = 0; i < 13; i++) timber.push(box(0.16, 0.24, 5.6, 4.4 + i * 0.75, ROOF + 3.5, 2.1));
-  timber.push(box(9.6, 0.2, 0.2, 8.9, ROOF + 3.3, 4.6), box(0.2, 2.8, 0.2, 4.4, ROOF + 1.9, 4.6), box(0.2, 2.8, 0.2, 13.4, ROOF + 1.9, 4.6));
-  add(merge(timber), wood);
+  add(rooms(geometry(shapes.inner, (name) => name === 'screen')), material('inner', { rooms: true, screen: true }), 3);
 
-  // Pool on the roof, with loungers
-  const water = new THREE.MeshStandardMaterial({ color: '#3fa9b5', roughness: 0.18, emissive: '#2fb4c4', emissiveIntensity: 0.12 });
-  add(box(13, 0.5, 5.4, -6.4, ROOF + 0.72, 3.4), water, false);
-  const loungers: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 6; i++) loungers.push(box(0.8, 0.3, 1.9, -11.4 + i * 2, ROOF + 0.85, -1.4), box(0.8, 0.7, 0.2, -11.4 + i * 2, ROOF + 1.1, -2.3));
-  add(merge(loungers), pine);
-  const barGlow = new THREE.MeshBasicMaterial({ color: '#000000' });
-  const bar = add(new THREE.PlaneGeometry(5.6, 1.9).translate(8.6, ROOF + 1.9, -0.88), barGlow, false);
-  bar.renderOrder = 1;
-
-  // Lobby glass, lit from inside
-  const lobbyPicture = drawTexture(1024, 128, (g) => {
-    const light = g.createLinearGradient(0, 0, 0, 128);
-    light.addColorStop(0, '#fff');
-    light.addColorStop(1, '#b8875a');
-    g.fillStyle = light;
-    g.fillRect(0, 0, 1024, 128);
-    g.fillStyle = 'rgba(70,40,24,.55)';
-    for (let i = 0; i < 46; i++) g.fillRect(random() * 1024, 70 + random() * 34, 10 + random() * 26, 60);
-    g.fillStyle = 'rgba(255,246,220,.9)';
-    for (let i = 0; i < 24; i++) g.fillRect(20 + i * 43, 18 + (i % 3) * 6, 8, 8);
-    g.fillStyle = 'rgba(40,40,40,.8)';
-    for (let i = 0; i <= 32; i++) g.fillRect(i * 32 - 1, 0, 2, 128);
-  });
-  const lobbyMaterial = new THREE.MeshBasicMaterial({ map: lobbyPicture });
-  add(new THREE.PlaneGeometry(WIDTH + 3.4, BASE - 0.6).translate(0, (BASE - 0.6) / 2, 6.6), lobbyMaterial, false);
-
-  // The name over the door
-  const signMaterial = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
-  signMaterial.map = drawTexture(1024, 128, (g) => {
-    g.font = '92px Marcellus, serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillStyle = '#fff';
-    (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '14px';
-    g.fillText('GRAND VIEW', 512, 68);
-  });
-  add(new THREE.PlaneGeometry(14.5, 1.81).translate(0, 5, 16.5), signMaterial, false);
-
-  // ---- 32 rooms: each is a box that can slide out like a drawer --------------
-  const depth = 3.8;
-  const frame = merge([
-    box(BAY, STOREY, depth - 1.5, 0, 0, -(1.5 + (depth - 1.5) / 2)),
-    box(BAY, 0.22, 1.6, 0, STOREY / 2 - 0.11, -0.72),
-    box(BAY, 0.22, 1.6, 0, -STOREY / 2 + 0.11, -0.72),
-    box(0.15, STOREY, 1.6, -BAY / 2 + 0.075, 0, -0.72),
-    box(0.15, STOREY, 1.6, BAY / 2 - 0.075, 0, -0.72)
-  ]);
-  const frames = new THREE.InstancedMesh(frame, plaster, ROOMS);
-
-  const screenPicture = drawTexture(512, 128, (g) => {
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, 512, 128);
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, 512, 12);
-    g.fillRect(0, 116, 512, 12);
-    drawTilet(g, 512, 128, ['#fff', '#000', '#fff'], 7);
-  });
-  const screens = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(BAY - 0.3, 0.95).translate(0, -STOREY / 2 + 0.7, 0.02),
-    matte(PINE, { alphaMap: screenPicture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 }),
-    ROOMS
-  );
-
-  const windowShape = new THREE.PlaneGeometry(BAY - 0.3, STOREY - 0.44).translate(0, 0, -1.48);
-  const glassPicture = drawTexture(128, 128, (g) => {
-    const reflection = g.createLinearGradient(0, 0, 50, 128);
-    reflection.addColorStop(0, '#ffffff');
-    reflection.addColorStop(0.5, '#9fa8ad');
-    reflection.addColorStop(1, '#6d767b');
-    g.fillStyle = reflection;
-    g.fillRect(0, 0, 128, 128);
-    g.fillStyle = 'rgba(255,255,255,.4)';
-    g.fillRect(0, 0, 22, 128);
-    g.fillRect(108, 0, 20, 128);
-    g.fillStyle = '#2c3330';
-    g.fillRect(62, 0, 4, 128);
-  });
-  const glassMaterial = new THREE.MeshBasicMaterial({ map: glassPicture });
-  const glass = new THREE.InstancedMesh(windowShape, glassMaterial, ROOMS);
-
-  const lampPicture = drawTexture(128, 128, (g) => {
-    const wall = g.createRadialGradient(84, 58, 4, 84, 62, 92);
-    wall.addColorStop(0, '#fff6df');
-    wall.addColorStop(0.4, '#d8a566');
-    wall.addColorStop(1, '#6d3f22');
-    g.fillStyle = wall;
-    g.fillRect(0, 0, 128, 128);
-    g.fillStyle = 'rgba(60,30,18,.55)'; // headboard and bed
-    g.fillRect(28, 78, 62, 50);
-    g.fillStyle = 'rgba(255,240,215,.5)';
-    g.fillRect(28, 92, 62, 14);
-    for (const [from, to] of [[0, 24], [106, 128]]) // curtains
-      for (let x = from; x < to; x += 4) {
-        g.fillStyle = x % 8 ? '#e9c18c' : '#c99860';
-        g.fillRect(x, 0, 4, 128);
-      }
-    g.fillStyle = '#1a100a';
-    g.fillRect(62, 0, 4, 128);
-  });
-  const lamps = new THREE.InstancedMesh(
-    windowShape.clone().translate(0, 0, 0.03),
-    new THREE.MeshBasicMaterial({ map: lampPicture, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
-    ROOMS
-  );
-  for (const mesh of [frames, screens]) mesh.castShadow = mesh.receiveShadow = true;
-  for (const mesh of [frames, screens, glass, lamps]) {
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-  }
-  // Which rooms go to bed late
-  const sleepiness = Array.from({ length: ROOMS }, () => random());
-  const lit = new Float32Array(ROOMS);
-  const out = new Float32Array(ROOMS);
-  let chosen = new Set<number>();
-  let hovered = -1;
-
-  // ---- The airport shuttle ---------------------------------------------------
+  // ---- The airport shuttle -------------------------------------------------------------------------
+  const [parkX, parkZ] = park;
   const shuttle = new THREE.Group();
-  const shuttleGlass = new THREE.MeshStandardMaterial({ color: '#23302e', roughness: 0.3 });
-  const van = new THREE.Mesh(merge([box(5.4, 1.5, 2.1, 0, 1.25, 0), box(4.4, 0.8, 2, -0.3, 2.3, 0)]), matte('#ffffff'));
-  const vanWindows = new THREE.Mesh(box(4.1, 0.6, 2.06, -0.3, 2.28, 0), shuttleGlass);
-  const wheel = () => new THREE.CylinderGeometry(0.45, 0.45, 2.16, 12).rotateX(Math.PI / 2);
-  const wheels = new THREE.Mesh(merge([wheel().translate(1.7, 0.45, 0), wheel().translate(-1.7, 0.45, 0)]), shuttleGlass);
-  const headlights = new THREE.Mesh(merge([box(0.1, 0.26, 0.4, 2.72, 1.05, 0.7), box(0.1, 0.26, 0.4, 2.72, 1.05, -0.7)]), new THREE.MeshBasicMaterial({ color: '#fff3d0' }));
-  van.castShadow = vanWindows.castShadow = true;
-  shuttle.add(van, vanWindows, wheels, headlights);
-  shuttle.position.set(still ? 11 : -95, 0.1, 29);
+  const ground = (width: number, depth: number, x: number, look: string, additive = false) => {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(x, 0.05, 0),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        uniforms: { beam: now.beam },
+        vertexShader: 'varying vec2 at; void main() { at = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform float beam; varying vec2 at; void main() { ${look} }`
+      })
+    );
+    mesh.renderOrder = 1;
+    shuttle.add(mesh);
+  };
+  ground(6.4, 3, 0, 'vec2 q = max(abs(at) - vec2(0.62, 0.42), 0.0) / vec2(0.38, 0.58); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.62 * pow(max(1.0 - length(q), 0.0), 1.6));');
+  ground(11, 5, -7.6, 'float far = 0.5 - at.x * 0.5; float side = at.y / (0.25 + far * 0.75); gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * beam * 0.1 * smoothstep(1.0, 0.0, abs(side)) * (1.0 - far) * smoothstep(0.0, 0.12, far), 1.0);', true);
+  const van = new THREE.Mesh(geometry(shapes.van), material('van'));
+  van.position.set(-parkX, 0, -parkZ); // its shape already stands where it parks
+  shuttle.add(van);
+  shuttle.traverse((part) => (part.frustumCulled = false));
+  shuttle.position.set(still ? parkX : 120, 0, parkZ);
   scene.add(shuttle);
 
-  // ---- State that glides towards its goal ------------------------------------
-  const mix = { ...readSky(SKIES[sky]) };
-  let goal = readSky(SKIES[sky]);
+  // ---- Trees: pictures that turn towards the camera, with a little wind -------------------------------
+  const treeShape = new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0);
+  const treeMaterial = (kind: number, phase: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { a: now.trees.a, b: now.trees.b, fade: now.fade, wind: now.wind, kind: { value: kind }, phase: { value: phase } },
+      vertexShader: 'varying vec2 at; uniform float wind, phase; void main() { at = uv; vec3 p = position; p.x += sin(wind * 1.1 + phase) * 0.011 * uv.y * uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }',
+      fragmentShader: /* glsl */ `
+        uniform sampler2D a, b; uniform float fade, kind, wind, phase; varying vec2 at;
+        void main() {
+          vec2 q = at + vec2(sin(at.y * 21.0 + wind * 2.3 + phase), cos(at.x * 17.0 + wind * 1.9 + phase)) * 0.0022 * smoothstep(0.25, 0.6, at.y);
+          q = vec2((clamp(q.x, 0.004, 0.996) + kind) / 4.0, q.y);
+          vec4 seen = mix(texture2D(a, q), texture2D(b, q), fade);
+          if (seen.a < 0.02) discard;
+          gl_FragColor = seen;
+          #include <colorspace_fragment>
+        }`
+    });
+  const green = trees.map(([kind, x, z, height], i) => {
+    const mesh = add(treeShape, treeMaterial(kind, i * 1.7), z > FACE + 2 ? 4 : 1);
+    mesh.position.set(x, 0, z);
+    mesh.scale.set((height * card[0]) / card[1], height, 1);
+    return mesh;
+  });
+
+  // ---- State that glides towards its goal ------------------------------------------------------------
+  const sleepiness = Array.from({ length: ROOMS }, () => random()); // which rooms go to bed late
+  const drawn = Array.from({ length: ROOMS }, () => 0.3 + Math.sqrt(random()) * 0.65); // how far the curtains are open by day
+  let wantedSky = sky;
+  let chosen = new Set<number>();
+  let hovered = -1;
   let progress = 0;
   let wantedProgress = 0;
   let yaw = 0;
   let wantedYaw = 0;
   let intro = still ? 1 : 0;
+  let breeze = still ? 0 : 1;
+  let calmAt = 0;
   let width = 1;
   let height = 1;
 
-  function readSky(s: Sky) {
-    const at = new THREE.Vector3(...s.sunFrom).normalize().multiplyScalar(110);
-    return {
-      top: new THREE.Color(s.top), horizon: new THREE.Color(s.horizon), sun: new THREE.Color(s.sun), ambientSky: new THREE.Color(s.ambientSky),
-      ambientGround: new THREE.Color(s.ambientGround), glass: new THREE.Color(s.glass), at,
-      sunPower: s.sunPower, ambientPower: s.ambientPower, lamps: s.lamps, awake: s.awake, stars: s.stars
-    };
-  }
-
-  const applySky = () => {
-    skyUniforms.top.value.copy(mix.top);
-    skyUniforms.horizon.value.copy(mix.horizon);
-    fog.color.copy(mix.horizon);
-    sun.color.copy(mix.sun);
-    sun.intensity = mix.sunPower;
-    sun.position.copy(mix.at);
-    ambient.color.copy(mix.ambientSky);
-    ambient.groundColor.copy(mix.ambientGround);
-    ambient.intensity = mix.ambientPower;
-    glassMaterial.color.copy(mix.glass).multiplyScalar(1.25);
-    lobbyMaterial.color.copy(LAMP).multiplyScalar(0.35 + mix.lamps * 0.65);
-    barGlow.color.copy(LAMP).multiplyScalar(0.3 + mix.lamps * 0.7);
-    water.emissiveIntensity = 0.12 + mix.lamps * 0.5 * mix.stars + mix.lamps * 0.15;
-    cityMaterial.emissiveIntensity = Math.max(0, mix.lamps - 0.5) * (0.5 + mix.stars * 1.1);
-    stars.material.opacity = mix.stars * 0.8;
-    signMaterial.color.set('#ffffff').lerp(LAMP, mix.lamps * 0.35);
-  };
-
-  const placeRooms = () => {
-    for (let i = 0; i < ROOMS; i++) {
-      const x = ((i % BAYS) - (BAYS - 1) / 2) * BAY;
-      const y = BASE + (Math.floor(i / BAYS) + 0.5) * STOREY;
-      matrix.makeTranslation(x, y, FRONT + 0.55 + out[i]);
-      for (const mesh of [frames, screens, glass, lamps]) mesh.setMatrixAt(i, matrix);
-      lamps.setColorAt(i, color.copy(LAMP).multiplyScalar(lit[i]));
-    }
-    for (const mesh of [frames, screens, glass, lamps]) mesh.instanceMatrix.needsUpdate = true;
-    lamps.instanceColor!.needsUpdate = true;
-    glass.boundingSphere = null;
-  };
-
   const placeCamera = () => {
     const portrait = width / height < 0.8;
-    const [from, to] = shots(portrait, width > 1300);
+    const [start, end] = shots(portrait, width > 1300);
     const t = progress * progress * (3 - 2 * progress);
     const between = (a: number, b: number) => a + (b - a) * t;
-    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const half = Math.tan(THREE.MathUtils.degToRad(start.fov / 2));
     const reach = (shot: Shot) => Math.max(shot.width / (2 * half * (width / height) * shot.w), shot.height / (2 * half * shot.h));
     const ease = 1 - Math.pow(1 - intro, 3);
-    const distance = between(reach(from), reach(to)) * (1.14 - 0.14 * ease);
-    const turn = between(from.turn, to.turn) + yaw - (1 - ease) * 0.14;
-    const lift = between(from.lift, to.lift);
-    const look = new THREE.Vector3(...from.look).lerp(new THREE.Vector3(...to.look), t);
-    camera.position.set(
-      look.x + Math.sin(turn) * Math.cos(lift) * distance,
-      look.y + Math.sin(lift) * distance,
-      look.z + Math.cos(turn) * Math.cos(lift) * distance
-    );
+    const distance = between(reach(start), reach(end)) * (1.12 - 0.12 * ease);
+    const turn = between(start.turn, end.turn) + yaw - (1 - ease) * 0.12;
+    const lift = between(start.lift, end.lift);
+    const look = new THREE.Vector3(...start.look).lerp(new THREE.Vector3(...end.look), t);
+    camera.fov = start.fov;
+    camera.position.set(look.x + Math.sin(turn) * Math.cos(lift) * distance, look.y + Math.sin(lift) * distance, look.z + Math.cos(turn) * Math.cos(lift) * distance);
     camera.lookAt(look);
-    camera.setViewOffset(width, height, (-between(from.x, to.x) * width) / 2, (between(from.y, to.y) * height) / 2, width, height);
-    // The hotel itself stays clear; only the city and the hills fade
-    fog.near = distance + 30;
-    fog.far = distance + 700;
+    camera.setViewOffset(width, height, (-between(start.x, end.x) * width) / 2, (between(start.y, end.y) * height) / 2, width, height);
+    camera.updateMatrixWorld();
+    aroundMaterial.uniforms.back.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+    for (const tree of green) tree.rotation.y = Math.atan2(camera.position.x - tree.position.x, camera.position.z - tree.position.z);
   };
 
-  // ---- Draw only while something moves ---------------------------------------
+  // ---- Draw only while something moves -----------------------------------------------------------------
   let frameId = 0;
   let last = 0;
   let visible = true;
   let gone = false;
 
   const wake = () => {
+    calmAt = performance.now() + 9000; // the wind goes down some time after the last movement
     if (!frameId && visible && !gone) {
       last = performance.now();
       frameId = requestAnimationFrame(tick);
     }
   };
 
-  const tick = (now: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
-    last = now;
+  const changeSky = async () => {
+    const name = wantedSky;
+    try {
+      const next = await fetchSky(name);
+      if (gone || name !== wantedSky || to.name === name) return;
+      if (fade < 1) return; // the running change looks for the next one when it is done
+      from = to;
+      to = { name, pictures: next };
+      fade = 0;
+      useSkies();
+      wake();
+    } catch {
+      // No connection: the picture stays as it is
+    }
+  };
+
+  const tick = (time: number) => {
+    const dt = Math.min(0.05, Math.max(0.001, (time - last) / 1000));
+    last = time;
     frameId = 0;
     let moving = false;
-    const go = (from: number, to: number, speed: number, near = 0.001) => {
-      if (still || Math.abs(from - to) < near) return to;
+    const go = (value: number, goal: number, speed: number, near = 0.001) => {
+      if (still || Math.abs(value - goal) < near) return goal;
       moving = true;
-      return damp(from, to, speed, dt);
+      return damp(value, goal, speed, dt);
     };
 
     if (intro < 1) {
       intro = Math.min(1, intro + dt / 3.2);
       moving = true;
     }
-    let shadows = moving;
+    if (fade < 1) {
+      fade = still ? 1 : Math.min(1, fade + dt / 1.3);
+      moving = true;
+      if (fade === 1 && wantedSky !== to.name) changeSky();
+    }
     progress = go(progress, wantedProgress, 9);
     yaw = go(yaw, wantedYaw, 7);
-    for (const key of ['top', 'horizon', 'sun', 'ambientSky', 'ambientGround', 'glass'] as const)
-      for (const c of ['r', 'g', 'b'] as const) mix[key][c] = go(mix[key][c], goal[key][c], 3.2, 0.002);
-    for (const key of ['sunPower', 'ambientPower', 'lamps', 'awake', 'stars'] as const) mix[key] = go(mix[key], goal[key], 3.2, 0.004);
-    if (mix.at.distanceTo(goal.at) > 0.05) {
-      if (still) mix.at.copy(goal.at);
-      else {
-        mix.at.lerp(goal.at, 1 - Math.exp(-3.2 * dt));
-        moving = true;
-      }
-      shadows = true;
-    }
+    breeze = go(breeze, !still && time < calmAt ? 1 : 0, 0.8, 0.02);
+    now.wind.value += dt * breeze;
+    if (breeze) moving = true;
 
     const choosing = Math.min(1, Math.max(0, (wantedProgress - 0.35) / 0.3));
+    const hour = HOURS[to.name];
     for (let i = 0; i < ROOMS; i++) {
       const mine = chosen.has(i);
-      const slide = mine ? 1.7 * choosing : i === hovered ? 0.35 : 0;
-      const before = out[i];
-      out[i] = go(before, slide, 6, 0.004);
-      if (out[i] !== before) shadows = true;
+      const pointed = i === hovered;
       // On arrival the lights come on floor by floor
       const arrived = intro * 1.5 > 0.35 + Math.floor(i / BAYS) * 0.16 + sleepiness[i] * 0.3;
-      const awake = arrived && sleepiness[i] < goal.awake ? 0.62 + sleepiness[(i * 7) % ROOMS] * 0.35 : 0;
-      const light = awake * goal.lamps * (1 - choosing * (chosen.size ? 0.86 : 0.2));
-      lit[i] = go(lit[i], mine ? Math.max(light, 1.08 * choosing) : light, 5, 0.006);
+      const awake = arrived && sleepiness[i] < hour.awake;
+      const lamp = (awake ? 0.55 + sleepiness[(i * 7) % ROOMS] * 0.6 : 0) * (1 - choosing * (chosen.size ? 0.85 : 0.2));
+      life.setX(i, go(life.getX(i), pointed ? 1.4 : mine ? Math.max(lamp, 1.7 * choosing) : lamp, 4, 0.006));
+      const resting = hour.awake === 0 ? drawn[i] : awake ? drawn[i] * 0.8 : 0.06;
+      const open = pointed ? 1 : mine ? resting + (1 - resting) * choosing : resting * (1 - choosing * (chosen.size ? 0.7 : 0));
+      life.setY(i, go(life.getY(i), open, 3.2, 0.004));
     }
-    const parkedAt = 11;
-    if (shuttle.position.x !== parkedAt) {
-      shuttle.position.x = go(shuttle.position.x, parkedAt, 1.25, 0.03);
-      shadows = true;
-    }
+    life.needsUpdate = true;
+    if (shuttle.position.x !== parkX && intro > 0.12) shuttle.position.x = go(shuttle.position.x, parkX, 1.1, 0.03);
 
-    applySky();
-    placeRooms();
+    mixLight();
     placeCamera();
-    if (shadows || !moving) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     // Keep `last` from this frame, so the next step is as long as the time that really passed
     if (moving && visible) frameId = requestAnimationFrame(tick);
@@ -563,14 +607,19 @@ export const createHotelScene = (container: HTMLElement, { sky, still, onReady, 
   });
   viewWatcher.observe(container);
 
-  // ---- Turning the model and picking a window ----------------------------------
+  // ---- Turning the model and picking a window ------------------------------------------------------------
   const pointer = new THREE.Vector2();
   const ray = new THREE.Raycaster();
+  const front = new THREE.Plane(new THREE.Vector3(0, 0, 1), -FACE);
+  const hit = new THREE.Vector3();
   const roomUnder = (event: PointerEvent) => {
     const area = canvas.getBoundingClientRect();
     pointer.set(((event.clientX - area.left) / area.width) * 2 - 1, 1 - ((event.clientY - area.top) / area.height) * 2);
     ray.setFromCamera(pointer, camera);
-    return ray.intersectObjects([glass, frames, screens])[0]?.instanceId ?? -1;
+    if (!ray.ray.intersectPlane(front, hit)) return -1;
+    const spot = Math.floor(hit.x / BAY + BAYS / 2);
+    const floor = Math.floor((hit.y - BASE) / STOREY);
+    return spot >= 0 && spot < BAYS && floor >= 0 && floor < FLOORS ? floor * BAYS + spot : -1;
   };
   let drag: { x: number; yaw: number; moved: boolean } | null = null;
   const down = (event: PointerEvent) => {
@@ -580,7 +629,7 @@ export const createHotelScene = (container: HTMLElement, { sky, still, onReady, 
     if (drag) {
       const distance = event.clientX - drag.x;
       if (Math.abs(distance) > 6) drag.moved = true;
-      if (drag.moved) wantedYaw = THREE.MathUtils.clamp(drag.yaw - (distance / width) * 2, -0.55, 1.35);
+      if (drag.moved) wantedYaw = THREE.MathUtils.clamp(drag.yaw - (distance / width) * 1.4, -0.3, 0.8);
       wake();
     } else if (event.pointerType === 'mouse' && event.target === canvas) {
       const under = roomUnder(event);
@@ -608,18 +657,19 @@ export const createHotelScene = (container: HTMLElement, { sky, still, onReady, 
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', up);
 
-  applySky();
-  placeRooms();
+  useSkies();
   resize();
   requestAnimationFrame(() => !gone && onReady());
 
   return {
     setSky(name) {
-      goal = readSky(SKIES[name]);
-      wake();
+      wantedSky = name;
+      if (name !== to.name) changeSky();
     },
     setProgress(value) {
-      wantedProgress = Math.min(1, Math.max(0, value));
+      const next = Math.min(1, Math.max(0, value));
+      if (next === wantedProgress) return;
+      wantedProgress = next;
       wake();
     },
     setChosen(places) {
@@ -634,7 +684,13 @@ export const createHotelScene = (container: HTMLElement, { sky, still, onReady, 
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      disposeScene(scene);
+      scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        mesh.geometry?.dispose();
+        (mesh.material as THREE.Material | undefined)?.dispose();
+      });
+      others.forEach((texture) => texture.dispose());
+      pictures.forEach((found) => found.then((all) => Object.values(all).forEach((texture) => texture.dispose()), () => {}));
       renderer.dispose();
       canvas.remove();
     }

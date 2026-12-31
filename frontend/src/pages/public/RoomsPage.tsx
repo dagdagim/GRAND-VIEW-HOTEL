@@ -6,6 +6,7 @@ import { useCurrency } from '../../context/CurrencyContext';
 import { Photo } from '../../lib/motion';
 import { HALF } from '../../lib/photos';
 import { ROOM_PHOTO, usePublicRooms, whereRoomsAre, type PublicRoom } from '../../lib/rooms';
+import { roomKind } from '../../three/roomKinds';
 
 export const RoomsPage: React.FC = () => {
   const { formatPrice } = useCurrency();
@@ -70,7 +71,9 @@ export const RoomsPage: React.FC = () => {
                   {picture(room, i === 0)}
                   {insideId === room._id && (
                     <p className="mt-2 text-[15px] text-moss">
-                      Drag to turn. The floor is drawn to {room.sizeSquareMeters} m²; where the furniture stands is an example.
+                      {roomKind(room).exact
+                        ? `Drag to turn. The floor has its real size, ${room.sizeSquareMeters} m²; the furniture is an example.`
+                        : `Drag to turn. This is a similar room of ${roomKind(room).size} m²; yours has ${room.sizeSquareMeters} m². The furniture is an example.`}
                     </p>
                   )}
                 </div>

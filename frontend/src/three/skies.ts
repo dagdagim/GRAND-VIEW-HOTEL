@@ -7,42 +7,16 @@ export interface Sky {
   horizon: string;
   /** Colour of the menu and the headline on top of this sky */
   ink: string;
-  sun: string;
-  sunPower: number;
-  /** Direction the light comes from */
-  sunFrom: [number, number, number];
-  ambientSky: string;
-  ambientGround: string;
-  ambientPower: number;
-  glass: string;
-  /** 0 = lamps off, 1 = lamps on */
-  lamps: number;
-  /** Share of rooms with a light on */
-  awake: number;
-  stars: number;
+  /** A dark sky: the headline gets a soft shadow */
+  dark: boolean;
 }
 
+/** Colours of the pictures at the top and at the hills, so the page looks right before they have loaded */
 export const SKIES: Record<SkyName, Sky> = {
-  morning: {
-    label: 'Morning', top: '#8fb4cf', horizon: '#f6d9c3', ink: '#12241f',
-    sun: '#ffdcb8', sunPower: 2.3, sunFrom: [-60, 26, 48], ambientSky: '#c9dcec', ambientGround: '#a39a90', ambientPower: 1.5,
-    glass: '#8fa9b8', lamps: 0.55, awake: 0.22, stars: 0
-  },
-  midday: {
-    label: 'Midday', top: '#5e9fce', horizon: '#dcebf0', ink: '#0d211c',
-    sun: '#fff4e2', sunPower: 2.9, sunFrom: [-34, 62, 46], ambientSky: '#d4e6f2', ambientGround: '#9aa08c', ambientPower: 1.6,
-    glass: '#6f93a8', lamps: 0.15, awake: 0, stars: 0
-  },
-  evening: {
-    label: 'Evening', top: '#262b57', horizon: '#c98a86', ink: '#ffffff',
-    sun: '#ffb287', sunPower: 1.15, sunFrom: [-70, 17, 34], ambientSky: '#98a0cc', ambientGround: '#5f5a70', ambientPower: 1.3,
-    glass: '#3d3d5c', lamps: 1, awake: 0.72, stars: 0.35
-  },
-  night: {
-    label: 'Night', top: '#080f22', horizon: '#26365a', ink: '#ffffff',
-    sun: '#9db6e8', sunPower: 0.75, sunFrom: [44, 46, 40], ambientSky: '#4a5f94', ambientGround: '#232a3d', ambientPower: 1.0,
-    glass: '#141d33', lamps: 1, awake: 0.5, stars: 1
-  }
+  morning: { label: 'Morning', top: '#a9cdea', horizon: '#dfd8d4', ink: '#12241f', dark: false },
+  midday: { label: 'Midday', top: '#5e9fce', horizon: '#dcebf0', ink: '#0d211c', dark: false },
+  evening: { label: 'Evening', top: '#5f6a94', horizon: '#c99a9c', ink: '#ffffff', dark: true },
+  night: { label: 'Night', top: '#06172d', horizon: '#182f4c', ink: '#ffffff', dark: true }
 };
 
 export const SKY_NAMES = Object.keys(SKIES) as SkyName[];

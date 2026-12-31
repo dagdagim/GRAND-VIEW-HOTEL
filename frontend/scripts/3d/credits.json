@@ -1,0 +1,266 @@
+[
+  {
+    "file": "beige_wall_001",
+    "name": "Beige Wall 001",
+    "kind": "material",
+    "madeBy": "Dimitrios Savva, Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/beige_wall_001"
+  },
+  {
+    "file": "brushed_concrete",
+    "name": "Brushed Concrete ",
+    "kind": "material",
+    "madeBy": "Dario Barresi, Dimitrios Savva",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/brushed_concrete"
+  },
+  {
+    "file": "clean_asphalt",
+    "name": "Clean Asphalt",
+    "kind": "material",
+    "madeBy": "Dimitrios Savva",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/clean_asphalt"
+  },
+  {
+    "file": "concrete_pavers_02",
+    "name": "Concrete Pavers 02",
+    "kind": "material",
+    "madeBy": "Amal Kumar",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/concrete_pavers_02"
+  },
+  {
+    "file": "concrete_tile_facade",
+    "name": "Concrete Tile Facade",
+    "kind": "material",
+    "madeBy": "Charlotte Baglioni",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/concrete_tile_facade"
+  },
+  {
+    "file": "cotton_jersey",
+    "name": "Cotton Jersey",
+    "kind": "material",
+    "madeBy": "colormass, Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/cotton_jersey"
+  },
+  {
+    "file": "curly_teddy_natural",
+    "name": "Curly Teddy Natural",
+    "kind": "material",
+    "madeBy": "colormass, Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/curly_teddy_natural"
+  },
+  {
+    "file": "leafy_grass",
+    "name": "Leafy Grass",
+    "kind": "material",
+    "madeBy": "Charlotte Baglioni",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/leafy_grass"
+  },
+  {
+    "file": "marble_01",
+    "name": "Marble 01",
+    "kind": "material",
+    "madeBy": "Rob Tuytel",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/marble_01"
+  },
+  {
+    "file": "oak_veneer_01",
+    "name": "Oak Veneer 01",
+    "kind": "material",
+    "madeBy": "Jenelle van Heerden",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/oak_veneer_01"
+  },
+  {
+    "file": "rectangular_parquet",
+    "name": "Rectangular Parquet",
+    "kind": "material",
+    "madeBy": "Jenelle van Heerden, Sergej Majboroda",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/rectangular_parquet"
+  },
+  {
+    "file": "rough_linen",
+    "name": "Rough Linen",
+    "kind": "material",
+    "madeBy": "colormass, Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/rough_linen"
+  },
+  {
+    "file": "teak_veneer",
+    "name": "Teak Veneer",
+    "kind": "material",
+    "madeBy": "Jenelle van Heerden",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/teak_veneer"
+  },
+  {
+    "file": "velour_velvet",
+    "name": "Velour Velvet",
+    "kind": "material",
+    "madeBy": "colormass, Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/velour_velvet"
+  },
+  {
+    "file": "walnut_veneer",
+    "name": "Walnut Veneer",
+    "kind": "material",
+    "madeBy": "Jenelle van Heerden",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/walnut_veneer"
+  },
+  {
+    "file": "wool_boucle",
+    "name": "Wool Boucle",
+    "kind": "material",
+    "madeBy": "colormass, Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/wool_boucle"
+  },
+  {
+    "file": "ceramic_vase_02",
+    "name": "Ceramic Vase 02",
+    "kind": "model",
+    "madeBy": "James Ray Cock",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/ceramic_vase_02"
+  },
+  {
+    "file": "coffee_table_round_01",
+    "name": "Coffee Table Round 01",
+    "kind": "model",
+    "madeBy": "Ulan Cabanilla",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/coffee_table_round_01"
+  },
+  {
+    "file": "hanging_picture_frame_02",
+    "name": "Hanging Picture Frame 02",
+    "kind": "model",
+    "madeBy": "James Ray Cock",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/hanging_picture_frame_02"
+  },
+  {
+    "file": "mid_century_lounge_chair",
+    "name": "Mid Century Lounge Chair",
+    "kind": "model",
+    "madeBy": "Kuutti Siitonen",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/mid_century_lounge_chair"
+  },
+  {
+    "file": "modern_arm_chair_01",
+    "name": "Modern Arm Chair 01",
+    "kind": "model",
+    "madeBy": "Vibrant Nordic",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/modern_arm_chair_01"
+  },
+  {
+    "file": "modern_ceiling_lamp_01",
+    "name": "Modern Ceiling Lamp 01",
+    "kind": "model",
+    "madeBy": "James Ray Cock",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/modern_ceiling_lamp_01"
+  },
+  {
+    "file": "modern_coffee_table_01",
+    "name": "Modern Coffee Table 01",
+    "kind": "model",
+    "madeBy": "Amin",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/modern_coffee_table_01"
+  },
+  {
+    "file": "modern_wooden_cabinet",
+    "name": "Modern Wooden Cabinet",
+    "kind": "model",
+    "madeBy": "Patrik Pangerl",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/modern_wooden_cabinet"
+  },
+  {
+    "file": "outdoor_table_chair_set_01",
+    "name": "Outdoor Table Chair Set 01",
+    "kind": "model",
+    "madeBy": "James Ray Cock",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/outdoor_table_chair_set_01"
+  },
+  {
+    "file": "potted_plant_02",
+    "name": "Potted Plant 02",
+    "kind": "model",
+    "madeBy": "Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/potted_plant_02"
+  },
+  {
+    "file": "side_table_01",
+    "name": "Side Table 01",
+    "kind": "model",
+    "madeBy": "James Ray Cock",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/side_table_01"
+  },
+  {
+    "file": "throw_pillows_01",
+    "name": "Throw Pillows 01",
+    "kind": "model",
+    "madeBy": "Serhii Khromov",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/throw_pillows_01"
+  },
+  {
+    "file": "tree_small_02",
+    "name": "Tree Small 02",
+    "kind": "model",
+    "madeBy": "Rico Cilliers",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/tree_small_02"
+  },
+  {
+    "file": "kloofendal_48d_partly_cloudy_puresky",
+    "name": "Kloofendal 48d Partly Cloudy (Pure Sky)",
+    "kind": "sky",
+    "madeBy": "Greg Zaal, Jarod Guest",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
+  },
+  {
+    "file": "qwantani_dusk_2_puresky",
+    "name": "Qwantani Dusk 2 (Pure Sky)",
+    "kind": "sky",
+    "madeBy": "Greg Zaal, Jarod Guest",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/qwantani_dusk_2_puresky"
+  },
+  {
+    "file": "qwantani_night_puresky",
+    "name": "Qwantani Night (Pure Sky)",
+    "kind": "sky",
+    "madeBy": "Greg Zaal, Jarod Guest",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/qwantani_night_puresky"
+  },
+  {
+    "file": "qwantani_sunrise_puresky",
+    "name": "Qwantani Sunrise (Pure Sky)",
+    "kind": "sky",
+    "madeBy": "Greg Zaal, Jarod Guest",
+    "license": "CC0",
+    "page": "https://polyhaven.com/a/qwantani_sunrise_puresky"
+  }
+]

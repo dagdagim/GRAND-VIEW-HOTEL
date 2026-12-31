@@ -105,7 +105,7 @@ export const HomePage: React.FC = () => {
         <div className="pointer-events-none relative z-10 -mt-[100svh]">
           {/* First screen: what this is, and the dates */}
           <section className="mx-auto flex min-h-[100svh] max-w-[1360px] flex-col justify-between px-5 pb-5 pt-24 sm:px-10 sm:pb-10 lg:pt-32">
-            <div className="max-w-[34rem] transition-colors duration-700" style={{ color: SKIES[sky].ink, textShadow: SKIES[sky].lamps === 1 ? '0 1px 14px rgba(8,15,34,.55)' : undefined }}>
+            <div className="max-w-[34rem] transition-colors duration-700" style={{ color: SKIES[sky].ink, textShadow: SKIES[sky].dark ? '0 1px 14px rgba(8,15,34,.55)' : undefined }}>
               <h1 className="text-[2.6rem] leading-[1.06] sm:text-6xl">
                 {'Thirty-two rooms with a view of Entoto'.split(' ').map((word, i) => (
                   <React.Fragment key={word}>
@@ -228,6 +228,7 @@ export const HomePage: React.FC = () => {
                   </div>
                 </>
               )}
+              <p className="mt-4 text-sm leading-snug text-moss">The hotel in the background is a computer picture. The real building may look different.</p>
             </div>
           </section>
         </div>

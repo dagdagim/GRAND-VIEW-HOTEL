@@ -9,8 +9,8 @@ export const AboutPage: React.FC = () => (
       <h1 className="max-w-3xl text-[2.6rem] leading-[1.06] sm:text-6xl">A small hotel on Cameroon Street</h1>
     </div>
     <figure className="mt-10 sm:mt-14">
-      <Photo src="/hotel-model.webp" first sizes={FULL} alt="Drawing of the hotel in the evening, with lit windows and the Entoto hills behind it" style={{ objectPosition: '72% 60%' }} className="h-[52vh] min-h-[320px] w-full" />
-      <figcaption className="mx-auto max-w-[1360px] px-5 pt-2 text-[15px] text-moss sm:px-10">The hotel as a model. The real building may differ in detail.</figcaption>
+      <Photo src="/hotel-model.webp" first sizes={FULL} alt="Computer picture of the hotel in the evening, with lit windows and the Entoto hills behind it" style={{ objectPosition: '72% 60%' }} className="h-[52vh] min-h-[320px] w-full" />
+      <figcaption className="mx-auto max-w-[1360px] px-5 pt-2 text-[15px] text-moss sm:px-10">A computer picture of the hotel. The real building may look different.</figcaption>
     </figure>
 
     <div className="mx-auto grid max-w-[1360px] gap-12 px-5 py-20 sm:px-10 sm:py-24 lg:grid-cols-[1.2fr_1fr] lg:gap-24">

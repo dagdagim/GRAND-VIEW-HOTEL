@@ -177,6 +177,19 @@
     transform-origin: left;
   }
 
+  /* Shade behind the menu and the headline on the evening and night pictures */
+  .sky-shade {
+    background:
+      radial-gradient(ellipse 62% 46% at 14% 27%, rgba(12, 16, 42, 0.42), rgba(12, 16, 42, 0.3) 45%, rgba(12, 16, 42, 0) 100%),
+      linear-gradient(rgba(12, 16, 42, 0.52), rgba(12, 16, 42, 0.34) 14%, rgba(12, 16, 42, 0.12) 36%, rgba(12, 16, 42, 0) 52%);
+  }
+
+  @media (max-width: 639px) {
+    .sky-shade {
+      background: linear-gradient(rgba(12, 16, 42, 0.56), rgba(12, 16, 42, 0.46) 22%, rgba(12, 16, 42, 0.46) 34%, rgba(12, 16, 42, 0) 54%);
+    }
+  }
+
   /* Headline words come on like windows: lamp light first, then the colour of the text */
   .lamp-word {
     animation: lamp-word 1000ms ease-out backwards;

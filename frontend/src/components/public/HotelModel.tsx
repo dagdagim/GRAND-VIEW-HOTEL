@@ -36,19 +36,22 @@ export const HotelModel: React.FC<{
     }
     const start = async () => {
       try {
-        const [{ createHotelScene }] = await Promise.all([import('../../three/hotelScene'), document.fonts?.load('40px Marcellus').catch(() => null)]);
+        const { createHotelScene } = await import('../../three/hotelScene');
         if (!active || !holder.current) return;
         let wanted = 0;
         progress.current = (value) => (wanted = value);
-        scene.current = createHotelScene(holder.current, {
+        const made = await createHotelScene(holder.current, {
           sky: latest.current.sky,
           still: lessMotion(),
           onReady: () => active && setState('ready'),
           onPick: (place) => latest.current.onPick(place)
         });
-        progress.current = scene.current.setProgress;
-        scene.current.setProgress(wanted);
-        scene.current.setChosen(latest.current.chosen);
+        if (!active) return made.dispose();
+        scene.current = made;
+        progress.current = made.setProgress;
+        made.setProgress(wanted);
+        made.setSky(latest.current.sky);
+        made.setChosen(latest.current.chosen);
         window.dispatchEvent(new Event('scroll'));
       } catch {
         if (active) showPicture();
@@ -73,6 +76,8 @@ export const HotelModel: React.FC<{
     <div className="absolute inset-0 overflow-hidden" style={{ background: `linear-gradient(${SKIES[sky].top}, ${SKIES[sky].horizon} 62%)` }}>
       {state === 'picture' && <img src="/hotel-model.webp" alt="" className="h-full w-full object-cover object-[70%_50%]" />}
       <div ref={holder} className={`h-full w-full transition-opacity duration-700 ${state === 'ready' ? 'opacity-100' : 'opacity-0'}`} />
+      {/* Evening and night: a shade at the top, so the white menu and headline stay readable over pink clouds and lit windows */}
+      <div aria-hidden className={`sky-shade pointer-events-none absolute inset-0 transition-opacity duration-700 ${SKIES[sky].dark ? 'opacity-100' : 'opacity-0'}`} />
     </div>
   );
 };

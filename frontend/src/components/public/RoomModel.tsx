@@ -4,7 +4,7 @@ import { lessMotion } from '../../lib/motion';
 import type { RoomScene } from '../../three/roomScene';
 import type { SkyName } from '../../three/skies';
 
-/** A turnable 3D drawing of one room. */
+/** A turnable 3D picture of one room. */
 export const RoomModel: React.FC<{ room: PublicRoom; sky: SkyName }> = ({ room, sky }) => {
   const holder = useRef<HTMLDivElement>(null);
   const scene = useRef<RoomScene | null>(null);
@@ -15,9 +15,12 @@ export const RoomModel: React.FC<{ room: PublicRoom; sky: SkyName }> = ({ room, 
   useEffect(() => {
     let active = true;
     import('../../three/roomScene')
-      .then(({ createRoomScene }) => {
+      .then(async ({ createRoomScene }) => {
         if (!active || !holder.current) return;
-        scene.current = createRoomScene(holder.current, room, { sky: firstSky.current, still: lessMotion(), onReady: () => active && setState('ready') });
+        const made = await createRoomScene(holder.current, room, { sky: firstSky.current, still: lessMotion(), onReady: () => active && setState('ready') });
+        if (!active) return made.dispose();
+        scene.current = made;
+        made.setSky(firstSky.current);
       })
       .catch(() => active && setState('failed'));
     return () => {
