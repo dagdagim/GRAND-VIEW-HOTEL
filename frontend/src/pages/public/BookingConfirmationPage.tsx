@@ -219,7 +219,7 @@ export const BookingConfirmationPage: React.FC = () => {
 
           <footer className="mt-6 space-y-2 border-t border-line pt-5 text-sm leading-relaxed text-moss">
             <p>{hotel.bookingPolicy}</p>
-            <p>{roomType?.cancellationPolicy || hotel.cancellationPolicy}</p>
+            <p>{hotel.cancellationPolicy}</p>
             <p>
               Questions or changes: <a href={telHref(hotel.phone)} className="font-semibold text-ink">{hotel.phone}</a>,{' '}
               <a href={`mailto:${hotel.email}`} className="break-all font-semibold text-ink">{hotel.email}</a>

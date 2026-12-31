@@ -237,7 +237,7 @@ export const roomTypes = pgTable(
     amenities: textList(),
     features: textList(),
     mealPlan: text().notNull().default('Breakfast Included'),
-    cancellationPolicy: text().notNull().default('Free cancellation up to 48 hours before check-in'),
+    cancellationPolicy: text().notNull().default('Free cancellation up to 24 hours before check-in'),
     images: textList(),
     isActive: boolean().notNull().default(true),
     displayOrder: integer().notNull().default(1),

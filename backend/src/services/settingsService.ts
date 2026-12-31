@@ -21,10 +21,10 @@ export const DEFAULT_SETTINGS = {
     bookingPolicy:
       'Guaranteed reservations require valid identification upon check-in. Government issued photo ID or passport required.',
     cancellationPolicy:
-      'Free cancellation up to 48 hours prior to arrival date. Late cancellations or no-shows incur 1 night room charge.',
+      'Free cancellation up to 24 hours before check-in. Later cancellations and no-shows pay for 1 night.',
     maxGuestsPerBooking: 8
   },
-  cancellation: { freeHours: 48, lateFeeNights: 1, noShowFeeNights: 1 },
+  cancellation: { freeHours: 24, lateFeeNights: 1, noShowFeeNights: 1 },
   finance: {
     currency: 'ETB',
     currencySymbol: 'ETB',

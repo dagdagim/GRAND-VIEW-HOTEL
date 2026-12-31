@@ -166,7 +166,7 @@ const seed = (administrator?: Staff) =>
         amenities: ['High-Speed Wi-Fi', '43-inch Smart TV', 'Ergonomic Desk', 'Rain Shower', 'Espresso Machine', 'Mini Bar'],
         features: ['City View', 'Soundproof Windows', 'In-room Safe'],
         mealPlan: 'Breakfast Included',
-        cancellationPolicy: 'Free cancellation up to 48 hours prior',
+        cancellationPolicy: 'Free cancellation up to 24 hours before check-in',
         images: ['https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1200&q=80'],
         displayOrder: 1
       },
@@ -185,7 +185,7 @@ const seed = (administrator?: Staff) =>
         amenities: ['High-Speed Wi-Fi', '50-inch 4K TV', 'Minibar', 'Bathrobe & Slippers', 'Tea & Coffee Bar', 'Work Desk'],
         features: ['Garden View', 'Deep Soaking Tub', 'Air Conditioning'],
         mealPlan: 'Buffet Breakfast Included',
-        cancellationPolicy: 'Free cancellation up to 48 hours prior',
+        cancellationPolicy: 'Free cancellation up to 24 hours before check-in',
         images: ['https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1200&q=80'],
         displayOrder: 2
       },
@@ -204,7 +204,7 @@ const seed = (administrator?: Staff) =>
         amenities: ['High-Speed Wi-Fi', 'Dual Workstations', '50-inch 4K TV', 'Rain Shower', 'Electronic Safe', 'Premium Toiletries'],
         features: ['Courtyard View', 'Blackout Curtains', 'Ironing Facilities'],
         mealPlan: 'Buffet Breakfast Included',
-        cancellationPolicy: 'Free cancellation up to 48 hours prior',
+        cancellationPolicy: 'Free cancellation up to 24 hours before check-in',
         images: ['https://images.unsplash.com/photo-1595576508898-0ad5c879a061?auto=format&fit=crop&w=1200&q=80'],
         displayOrder: 3
       },
@@ -223,7 +223,7 @@ const seed = (administrator?: Staff) =>
         amenities: ['High-Speed Wi-Fi', '55-inch OLED TV', 'Separate Lounge', 'Italian Marble Bath', 'Nespresso Pods', 'Walk-in Closet'],
         features: ['Mountain View', 'Private Balcony', 'Butler Service on Request'],
         mealPlan: 'Full Gourmet Breakfast Included',
-        cancellationPolicy: 'Free cancellation up to 48 hours prior',
+        cancellationPolicy: 'Free cancellation up to 24 hours before check-in',
         images: ['https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80'],
         displayOrder: 4
       },
@@ -242,7 +242,7 @@ const seed = (administrator?: Staff) =>
         amenities: ['Executive Lounge Access', '65-inch Smart TV', 'Dining Table for 4', 'Jacuzzi Bath', 'Complimentary Laundry (2 pcs)', 'Airport Limousine'],
         features: ['High Floor Panoramic View', 'Soundproof Doors', 'Kitchenette'],
         mealPlan: 'Club Lounge Access & Full Breakfast',
-        cancellationPolicy: 'Free cancellation up to 24 hours prior',
+        cancellationPolicy: 'Free cancellation up to 24 hours before check-in',
         images: ['https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1200&q=80'],
         displayOrder: 5
       },
@@ -261,7 +261,7 @@ const seed = (administrator?: Staff) =>
         amenities: ['Dedicated 24/7 Private Butler', 'Private Elevator Access', 'Walk-in Wine Cellar', 'Sauna & Jacuzzi', 'Meeting Boardroom for 8', 'Rolls-Royce Transfer'],
         features: ['360 Skyline Terrace', 'Bulletproof Glazing', 'Grand Piano'],
         mealPlan: 'All Meals & Premium Beverages Included',
-        cancellationPolicy: 'Free cancellation up to 7 days prior',
+        cancellationPolicy: 'Free cancellation up to 24 hours before check-in',
         images: ['https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1200&q=80'],
         displayOrder: 6
       }

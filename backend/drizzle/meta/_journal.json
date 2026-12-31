@@ -8,6 +8,13 @@
       "when": 1798623622490,
       "tag": "0000_start",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798700080753,
+      "tag": "0001_cancel_24_hours",
+      "breakpoints": true
     }
   ]
 }

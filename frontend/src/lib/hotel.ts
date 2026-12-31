@@ -20,7 +20,7 @@ const defaults: HotelInfo = {
   address: 'Cameroon Street, Bole Sub-City, Addis Ababa, Ethiopia',
   checkInTime: '14:00',
   checkOutTime: '11:00',
-  cancellationPolicy: 'Free cancellation up to 48 hours before arrival.',
+  cancellationPolicy: 'Free cancellation up to 24 hours before check-in. Later cancellations and no-shows pay for 1 night.',
   bookingPolicy: 'Please bring a government photo ID or passport.',
   taxRate: 0.15,
   serviceChargeRate: 0.1
